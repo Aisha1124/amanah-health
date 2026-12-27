@@ -1,0 +1,137 @@
+"""Core record types for Amanah Health.
+
+A Finding is something she said about one tracked item, carried with the
+exact words she used. Nothing here diagnoses, stages, scores risk, or
+advises on medication; it only records what was or was not said.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+NICE = "NICE NG73 1.3.1"
+SUPPLEMENTARY = "supplementary"
+
+
+class Presence(str, Enum):
+    REPORTED = "reported"
+    DENIED = "denied"
+    NOT_MENTIONED = "not_mentioned"
+
+
+class CycleRelation(str, Enum):
+    CYCLICAL = "cyclical"
+    NON_CYCLICAL = "non_cyclical"
+    UNCLEAR = "unclear"
+
+
+class TrackedItem(str, Enum):
+    """The twelve items tracked. Labels describe what she reports."""
+
+    label: str
+    source: str
+
+    def __new__(cls, value: str, label: str, source: str) -> TrackedItem:
+        obj = str.__new__(cls, value)
+        obj._value_ = value
+        obj.label = label
+        obj.source = source
+        return obj
+
+    # NICE NG73 1.3.1
+    CHRONIC_PELVIC_PAIN = ("chronic_pelvic_pain", "Chronic pelvic pain", NICE)
+    DYSMENORRHOEA = (
+        "dysmenorrhoea",
+        "Period-related pain affecting daily activities and quality of life",
+        NICE,
+    )
+    DEEP_DYSPAREUNIA = (
+        "deep_dyspareunia",
+        "Deep pain during or after sexual intercourse",
+        NICE,
+    )
+    CYCLICAL_GI = (
+        "cyclical_gi",
+        "Period-related or cyclical gastrointestinal symptoms, "
+        "in particular painful bowel movements",
+        NICE,
+    )
+    CYCLICAL_URINARY = (
+        "cyclical_urinary",
+        "Period-related or cyclical urinary symptoms, "
+        "in particular blood in urine or pain passing urine",
+        NICE,
+    )
+    INFERTILITY = (
+        "infertility",
+        "Infertility in association with one or more of the above",
+        NICE,
+    )
+    # Supplementary
+    FAMILY_HISTORY = ("family_history", "Family history", SUPPLEMENTARY)
+    ANALGESIA_RESPONSE = (
+        "analgesia_response",
+        "Response to analgesia",
+        SUPPLEMENTARY,
+    )
+    SYMPTOM_DURATION = ("symptom_duration", "Symptom duration", SUPPLEMENTARY)
+    AGE_AT_ONSET = ("age_at_onset", "Age at onset", SUPPLEMENTARY)
+    MOVEMENT_POSTURE_PAIN = (
+        "movement_posture_pain",
+        "Pain with movement or posture",
+        SUPPLEMENTARY,
+    )
+    ORGASM_PAIN = ("orgasm_pain", "Pain during or after orgasm", SUPPLEMENTARY)
+
+
+@dataclass(frozen=True)
+class Finding:
+    item: TrackedItem
+    presence: Presence
+    source_quote: str
+    cycle_relation: CycleRelation = CycleRelation.UNCLEAR
+
+    def __post_init__(self) -> None:
+        checks = (
+            ("item", TrackedItem),
+            ("presence", Presence),
+            ("source_quote", str),
+            ("cycle_relation", CycleRelation),
+        )
+        for name, kind in checks:
+            if not isinstance(getattr(self, name), kind):
+                raise TypeError(f"Finding.{name} must be {kind.__name__}")
+
+    def is_substantiated(self) -> bool:
+        """True only for a reported or denied Finding that carries her words.
+
+        Silence is not a finding, so NOT_MENTIONED is never substantiated.
+        Whether the quote appears verbatim in her text is the verifier's job.
+        """
+        if self.presence is Presence.NOT_MENTIONED:
+            return False
+        return bool(self.source_quote.strip())
+
+
+@dataclass(frozen=True)
+class ClinicalBrief:
+    findings: tuple[Finding, ...] = field(default_factory=tuple)
+
+    def substantiated(self) -> tuple[Finding, ...]:
+        return tuple(f for f in self.findings if f.is_substantiated())
+
+    def presence(self, item: TrackedItem) -> Presence:
+        """Her stated presence for an item; NOT_MENTIONED when she said nothing."""
+        for f in self.substantiated():
+            if f.item is item:
+                return f.presence
+        return Presence.NOT_MENTIONED
+
+
+if __name__ == "__main__":
+    for n, item in enumerate(TrackedItem, start=1):
+        print(f"{n:2}. [{item.source}] {item.label}")
+    quoteless = Finding(TrackedItem.CHRONIC_PELVIC_PAIN, Presence.REPORTED, "")
+    print(f"\nreported Finding with empty quote -> is_substantiated() = "
+          f"{quoteless.is_substantiated()}")
