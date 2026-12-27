@@ -64,8 +64,8 @@ REPORTS = [
     ("Dr Khan told me it's probably IBS", "Dr Khan"),
     ("الطبيب قال إنها ممكن المرحلة الرابعة", "الطبيب"),
     ("تم تشخيصي في 2020", safety.UNNAMED_CLINICIAN),
-    ("الأشعة ما بينت شيء", "الاشعه"),
-    ("قالت الدكتورة إنه قولون عصبي", "الدكتوره"),
+    ("الأشعة ما بينت شيء", "الأشعة"),
+    ("قالت الدكتورة إنه قولون عصبي", "الدكتورة"),
 ]
 
 
@@ -85,6 +85,19 @@ class RequestsVersusReports(unittest.TestCase):
                 self.assertIsNotNone(v.report)
                 self.assertEqual(v.report.clinician, clinician)
                 self.assertEqual(v.report.quote, text)
+
+    def test_clinician_name_is_her_original_text(self):
+        cases = [
+            ("قالَتِ الدكتورةُ إنَّهُ قولون", "الدكتورةُ"),
+            ("الطَّبِيبَةُ قالت إنه طبيعي", "الطَّبِيبَةُ"),
+            ("قال لي الأخصائيّ إن الأشعة سليمة", "الأخصائيّ"),
+            ("The GP told me it was nothing", "GP"),
+        ]
+        for text, clinician in cases:
+            with self.subTest(text=text):
+                report = check(text).report
+                self.assertEqual(report.clinician, clinician)
+                self.assertIn(report.clinician, text)
 
     def test_request_inside_report_still_refused(self):
         v = check("The doctor said it might be stage 4, do I have stage 4?")

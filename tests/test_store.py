@@ -84,7 +84,7 @@ class StoreTests(unittest.TestCase):
             report = safety.check(text).report
             store.add_clinician_report(self.conn, "2024-05-01", report)
         encs = store.encounters(self.conn)
-        self.assertEqual([e.clinician for e in encs], ["doctor", "الاشعه"])
+        self.assertEqual([e.clinician for e in encs], ["doctor", "الأشعة"])
         self.assertEqual(encs[0].outcome, "The doctor said it might be stage 4")
         self.assertIsNone(encs[0].examined)
         entries = self.conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]

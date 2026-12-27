@@ -264,13 +264,13 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         conn = connect(os.path.join(tmp, "demo.db"))
         print("journal_mode:", conn.execute("PRAGMA journal_mode").fetchone()[0])
-        add_encounter(conn, "2024-03-02", "GP (Dr A)", "painful periods",
+        add_encounter(conn, "2026-03-02", "GP (Dr A)", "painful periods",
                       "told period pain is normal", examined=False,
                       imaging=False, referred=False)
-        add_encounter(conn, "2024-07-15", "GP (Dr B)", "pain during sex",
+        add_encounter(conn, "2026-07-15", "GP (Dr B)", "pain during sex",
                       "prescribed the pill", examined=True, imaging=False,
                       referred=False)
-        add_encounter(conn, "2024-11-12", "GP (Dr C)", "pain every month",
+        add_encounter(conn, "2026-11-12", "GP (Dr C)", "pain every month",
                       "come back if it gets worse", imaging=False,
                       referred=False)
         print(f"encounters inserted: {len(encounters(conn))}")

@@ -183,9 +183,30 @@ _LETTERS = str.maketrans({
 })
 
 
+def _normalise_mapped(text: str) -> tuple[str, list[int]]:
+    """Normalised text plus, for each of its characters, the index in `text`."""
+    chars: list[str] = []
+    origin: list[int] = []
+    for i, c in enumerate(text):
+        if _DIACRITICS.match(c):
+            continue
+        for n in c.translate(_LETTERS).lower():
+            chars.append(n)
+            origin.append(i)
+    return "".join(chars), origin
+
+
 def normalise(text: str) -> str:
     """Lowercase and fold Arabic letter variants. Not a translation."""
-    return _DIACRITICS.sub("", text).translate(_LETTERS).lower()
+    return _normalise_mapped(text)[0]
+
+
+def _original_slice(text: str, origin: list[int], start: int, end: int) -> str:
+    """Her own characters behind normalised span [start, end), marks included."""
+    lo, hi = origin[start], origin[end - 1] + 1
+    while hi < len(text) and _DIACRITICS.match(text[hi]):
+        hi += 1  # keep vowel marks that sit on the last letter
+    return text[lo:hi]
 
 
 # --- reports: her recording what a clinician told her ----------------------
@@ -231,16 +252,19 @@ class Report:
 
 
 def detect_report(text: str) -> Report | None:
-    """Her account of a clinician's words or a test result, if this is one."""
-    norm = normalise(text)
+    """Her account of a clinician's words or a test result, if this is one.
+
+    Same contract as quotes: match on the normalised form, store her
+    original characters. The clinician name is sliced from her message.
+    """
+    norm, origin = _normalise_mapped(text)
     for rule_id, pattern in _REPORTS:
-        # English keeps her casing ("Dr Khan"); Arabic needs the normalised form.
-        source = norm if rule_id.endswith(".ar") else text
-        m = pattern.search(source)
+        m = pattern.search(norm)
         if m is None:
             continue
-        who = m.groupdict().get("who")
-        if who:
+        who = None
+        if "who" in pattern.groupindex and m.group("who"):
+            who = _original_slice(text, origin, m.start("who"), m.end("who"))
             who = re.sub(r"^(the|my)\s+", "", who, flags=re.IGNORECASE)
         return Report(who or UNNAMED_CLINICIAN, text, rule_id)
     return None
