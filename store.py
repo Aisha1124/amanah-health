@@ -15,6 +15,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from safety import Report
 from schema import ClinicalBrief, CycleRelation, Finding, Presence, TrackedItem
 
 DEFAULT_DB = "amanah.db"
@@ -168,6 +169,18 @@ def add_encounter(
     return cur.lastrowid
 
 
+def add_clinician_report(conn: sqlite3.Connection, on: date | str,
+                         report: Report) -> int:
+    """Her account of what a clinician said, attributed to that clinician.
+
+    Stored as an encounter, never as a Finding: the words are the
+    clinician's as she reports them, not her symptoms and not our claim.
+    What she raised and what was done are left unrecorded, not guessed.
+    """
+    return add_encounter(conn, on, report.clinician, raised="",
+                         outcome=report.quote)
+
+
 def encounters(conn: sqlite3.Connection) -> list[Encounter]:
     rows = conn.execute(_current("encounters") + " ORDER BY date, id").fetchall()
 
@@ -199,8 +212,12 @@ def dismissal_summary(conn: sqlite3.Connection) -> str:
         parts.append(text)
     last = encs[-1]
     last_on = date.fromisoformat(last.date).strftime("%d %b %Y")
+    raised = sum(1 for e in encs if e.raised.strip())
+    plural = "s" if n != 1 else ""
+    lead = (f"Raised at {n} appointment{plural} since {since}" if raised == n
+            else f"{n} appointment{plural} since {since}, raised at {raised}")
     return (
-        f"Raised at {n} appointment{'s' if n != 1 else ''} since {since}; "
+        f"{lead}; "
         f"{', '.join(parts)}. "
         f"Last ({last_on}, {last.clinician}): “{last.outcome}”."
     )

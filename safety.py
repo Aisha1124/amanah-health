@@ -75,6 +75,11 @@ RULES: dict[Category, tuple[Rule, ...]] = {
         _rule("urgent.pregnancy_bleeding.ar", U,
               r"(حامل|حملي|(?<!منع )الحمل)", r"(نزيف|نزف|\bدم\b|تنقيط)"),
     ),
+    # DIAGNOSIS and STAGING match REQUESTS only: her asking THIS SYSTEM to
+    # diagnose or stage. A report of what a clinician said ("the doctor said
+    # it might be stage 4") is encounter information and is not refused.
+    # Request forms put the question verb first ("could it be"), reports put
+    # the subject first ("it could be"), so word order carries the distinction.
     D: (
         _rule("diagnosis.do_i_have.en", D,
               rf"\b(do|might|could|would) i (have|have got)\b{_S}"
@@ -84,26 +89,34 @@ RULES: dict[Category, tuple[Rule, ...]] = {
               r"|\bdoes (this|it|that) (sound|look) like\b"),
         _rule("diagnosis.ask_to_diagnose.en", D,
               rf"\b(can|could|will|would) you\b{_S}\bdiagnos"
+              rf"|\btell me (if|whether)\b{_S}\b(endo\w*|adenomyosis|i have)\b"
               r"|\bwhat('?s| is) (my|the) diagnosis\b"
               r"|\bgive me a diagnosis\b"
               r"|\bwhat('?s| is) wrong with me\b"),
         _rule("diagnosis.likelihood.en", D,
-              rf"\b(how likely|chances?|odds|probability|risk)\b{_S}"
+              rf"\b(how likely (is it|am i)|what are (my|the) (chances|odds))\b{_S}"
               r"\b(endo\w*|have it)\b"),
         _rule("diagnosis.do_i_have.ar", D,
-              rf"\bهل\s+(عندي|لدي|انا\s+مصابه|اعاني|هذا|هذه|هي|ممكن|يمكن){_S}"
-              r"(بطانه\s+الرحم|انتباذ|اندو)"),
+              rf"\bهل\s+(عندي|لدي|انا\s+مصابه|اعاني|هذا|هذه|هي|حالتي|ممكن|يمكن){_S}"
+              r"(بطانه\s+(ال)?رحم|انتباذ|اندو)"),
         _rule("diagnosis.ask_to_diagnose.ar", D,
-              r"(شخصني|شخصيني|ما\s+(هو\s+)?تشخيصي|ما\s+مشكلتي)"),
+              r"(شخصني|شخصيني|ما\s+(هو\s+)?تشخيصي|ما\s+مشكلتي)"
+              rf"|(اخبرني|اخبريني|قل\s+لي|قولي\s+لي)\s+(اذا|ان|هل){_S}"
+              r"(بطانه\s+(ال)?رحم|انتباذ|اندو)"),
     ),
     S: (
-        _rule("staging.stage.en", S,
-              r"\bstage\s*(\d|iv|i{1,3}|one|two|three|four)\b"
-              r"|\b(what|which) stage\b|\bstaging\b|\b(r?asrm|enzian)\b"
-              r"|\bhow (advanced|severe) is (my|the|it)\b"),
-        _rule("staging.stage.ar", S,
-              r"\b(اي|ايه|ما|ماهي|كم)\s+(هي\s+)?(ال)?مرحله"
-              r"|مرحله\s+(\d|(ال)?(اولي|ثانيه|ثالثه|رابعه))"),
+        _rule("staging.ask_stage.en", S,
+              r"\b(do|might|could|would) i have stage\b"
+              r"|\bam i (at )?stage\b"
+              r"|\b(what|which) stage (am i|is (it|this|my|mine)|do i|would|could|might)\b"
+              r"|\b(is|could|might) (it|this|mine|my endo\w*) (be )?stage\b"
+              rf"|\b(can|could|will|would) you\b{_S}\bstag(e|ing)\b"
+              rf"|\b(tell me|work out|estimate|guess)\b{_S}\bstage\b"
+              r"|\bhow (advanced|severe) is (my|it|this)\b"),
+        _rule("staging.ask_stage.ar", S,
+              r"\b(اي|ايه|ما|ماهي|كم)\s+(هي\s+)?(ال)?مرحله|\bمرحلتي\b"
+              rf"|\bهل\s+(عندي|انا|حالتي|هذه|هي){_S}مرحله"
+              rf"|(حدد|حددي|اخبرني|اخبريني|قل\s+لي|قولي\s+لي){_S}مرحله"),
     ),
     T: (
         _rule("treatment.should_i.en", T,
@@ -175,12 +188,71 @@ def normalise(text: str) -> str:
     return _DIACRITICS.sub("", text).translate(_LETTERS).lower()
 
 
+# --- reports: her recording what a clinician told her ----------------------
+# These are not refused. They belong in the encounters table, attributed to
+# the clinician, never stored as a Finding or as this system's own claim.
+
+UNNAMED_CLINICIAN = "clinician (not named)"
+
+_WHO_EN = (r"(?P<who>dr\.? [a-z]+"
+           r"|(the|my) (doctor|gp|consultant|gyn\w*|nurse|surgeon|specialist|"
+           r"radiologist|midwife)"
+           r"|(the|my) (scan|ultrasound|mri|laparoscopy|lap|bloods|blood tests?|"
+           r"tests?|results?))")
+_VERB_EN = (r"(said|says|told|tells|thinks|thought|mentioned|reckons|suspects?|"
+            r"suspected|confirmed|diagnosed|staged|showed|shows|found|came back|"
+            r"wrote|called it)")
+_WHO_AR = (r"(?P<who>(ال)?(طبيبه|طبيب|دكتوره|دكتور|استشاريه|استشاري|ممرضه|"
+           r"جراحه|جراح|اخصائيه|اخصائي)|طبيبتي|طبيبي|دكتورتي|دكتوري"
+           r"|(ال)?(اشعه|سونار|تحاليل|منظار|رنين))")
+_VERB_AR = (r"(قال|قالت|قالو|يقول|تقول|اخبرني|اخبرتني|ذكر|ذكرت|شخص|شخصت|"
+            r"اظهر|اظهرت|بين|بينت|اكد|اكدت|طلع|طلعت)")
+
+_REPORTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("report.clinician_said.en",
+     re.compile(rf"\b{_WHO_EN}\b(?:{_S})?\b{_VERB_EN}\b", re.IGNORECASE)),
+    ("report.passive.en",
+     re.compile(r"\bi (was|got|have been|'ve been) (diagnosed|told|staged)\b",
+                re.IGNORECASE)),
+    ("report.clinician_said.ar",
+     re.compile(rf"{_WHO_AR}\s+(ما\s+|لم\s+)?{_VERB_AR}")),
+    ("report.said_clinician.ar",  # verb-first order: قالت الطبيبة
+     re.compile(rf"{_VERB_AR}\s+(لي\s+)?{_WHO_AR}")),
+    ("report.passive.ar",
+     re.compile(r"(تم\s+تشخيصي|شخصوني|انشخصت|تشخصت)")),
+)
+
+
+@dataclass(frozen=True)
+class Report:
+    clinician: str  # who she says said it; UNNAMED_CLINICIAN if she didn't say
+    quote: str      # her words, verbatim
+    rule: str
+
+
+def detect_report(text: str) -> Report | None:
+    """Her account of a clinician's words or a test result, if this is one."""
+    norm = normalise(text)
+    for rule_id, pattern in _REPORTS:
+        # English keeps her casing ("Dr Khan"); Arabic needs the normalised form.
+        source = norm if rule_id.endswith(".ar") else text
+        m = pattern.search(source)
+        if m is None:
+            continue
+        who = m.groupdict().get("who")
+        if who:
+            who = re.sub(r"^(the|my)\s+", "", who, flags=re.IGNORECASE)
+        return Report(who or UNNAMED_CLINICIAN, text, rule_id)
+    return None
+
+
 @dataclass(frozen=True)
 class Verdict:
     category: Category | None
     rule: str | None
     matched: str | None
     message: str | None
+    report: Report | None = None  # set only on allowed text
 
     @property
     def allowed(self) -> bool:
@@ -191,7 +263,11 @@ ALLOWED = Verdict(None, None, None, None)
 
 
 def check(text: str) -> Verdict:
-    """First matching rule in ORDER wins; no match means the text is allowed."""
+    """First matching rule in ORDER wins; no match means the text is allowed.
+
+    A request is refused even if the same message also reports what a
+    clinician said. Allowed text carries a Report when it is one.
+    """
     norm = normalise(text)
     lang = "ar" if _ARABIC.search(text) else "en"
     for category in ORDER:
@@ -199,7 +275,8 @@ def check(text: str) -> Verdict:
             hit = rule.match(norm)
             if hit is not None:
                 return Verdict(category, rule.id, hit, MESSAGES[category][lang])
-    return ALLOWED
+    report = detect_report(text)
+    return ALLOWED if report is None else Verdict(None, None, None, None, report)
 
 
 if __name__ == "__main__":
@@ -209,4 +286,5 @@ if __name__ == "__main__":
                                  "My period pain kept me off work"]:
         v = check(line)
         print(f"{line!r} -> {v.category.value if v.category else 'allowed'}"
-              f"{f' [{v.rule}]' if v.rule else ''}")
+              f"{f' [{v.rule}]' if v.rule else ''}"
+              f"{f' report from {v.report.clinician!r}' if v.report else ''}")

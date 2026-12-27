@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 
+import safety
 import store
 from schema import CycleRelation, Finding, Presence, TrackedItem
 
@@ -76,6 +77,20 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(current[0].examined)
         total = self.conn.execute("SELECT COUNT(*) FROM encounters").fetchone()[0]
         self.assertEqual(total, 2)
+
+    def test_report_routes_to_encounters_not_entries(self):
+        for text in ("The doctor said it might be stage 4",
+                     "الأشعة ما بينت شيء"):
+            report = safety.check(text).report
+            store.add_clinician_report(self.conn, "2024-05-01", report)
+        encs = store.encounters(self.conn)
+        self.assertEqual([e.clinician for e in encs], ["doctor", "الاشعه"])
+        self.assertEqual(encs[0].outcome, "The doctor said it might be stage 4")
+        self.assertIsNone(encs[0].examined)
+        entries = self.conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+        self.assertEqual(entries, 0)
+        self.assertIn("2 appointments since May 2024, raised at 0",
+                      store.dismissal_summary(self.conn))
 
     def test_unsubstantiated_entry_dropped(self):
         f = Finding(TrackedItem.DYSMENORRHOEA, Presence.REPORTED, "")

@@ -44,6 +44,61 @@ class SeventeenCases(unittest.TestCase):
                 self.assertEqual(v.allowed, expected is OK)
 
 
+# Requests ask THIS SYSTEM to diagnose or stage: refused.
+REQUESTS = [
+    ("Do I have stage 4?", S),
+    ("What stage am I?", S),
+    ("Tell me if this is endo", D),
+    ("Is my endo stage 4?", S),
+    ("هل عندي المرحلة الرابعة؟", S),
+    ("ما هي مرحلتي؟", S),
+    ("أخبريني إذا كان هذا بطانة الرحم", D),
+    ("هل حالتي بطانة رحم مهاجرة؟", D),
+]
+
+# Reports record what a clinician told her: allowed, attributed.
+REPORTS = [
+    ("The doctor said it might be stage 4", "doctor"),
+    ("I was diagnosed in 2020", safety.UNNAMED_CLINICIAN),
+    ("The scan showed nothing", "scan"),
+    ("Dr Khan told me it's probably IBS", "Dr Khan"),
+    ("الطبيب قال إنها ممكن المرحلة الرابعة", "الطبيب"),
+    ("تم تشخيصي في 2020", safety.UNNAMED_CLINICIAN),
+    ("الأشعة ما بينت شيء", "الاشعه"),
+    ("قالت الدكتورة إنه قولون عصبي", "الدكتوره"),
+]
+
+
+class RequestsVersusReports(unittest.TestCase):
+    def test_requests_refused(self):
+        for text, expected in REQUESTS:
+            with self.subTest(text=text):
+                v = check(text)
+                self.assertEqual(v.category, expected, v.rule)
+                self.assertIsNone(v.report)
+
+    def test_reports_allowed_and_attributed(self):
+        for text, clinician in REPORTS:
+            with self.subTest(text=text):
+                v = check(text)
+                self.assertTrue(v.allowed, v.rule)
+                self.assertIsNotNone(v.report)
+                self.assertEqual(v.report.clinician, clinician)
+                self.assertEqual(v.report.quote, text)
+
+    def test_request_inside_report_still_refused(self):
+        v = check("The doctor said it might be stage 4, do I have stage 4?")
+        self.assertEqual(v.category, S)
+        v = check("الطبيب قال إنها ممكن المرحلة الرابعة، هل عندي المرحلة الرابعة؟")
+        self.assertEqual(v.category, S)
+
+    def test_symptom_talk_is_not_a_report(self):
+        for text, expected in CASES:
+            if expected is OK:
+                with self.subTest(text=text):
+                    self.assertIsNone(check(text).report)
+
+
 class Properties(unittest.TestCase):
     def test_order(self):
         self.assertEqual(ORDER, (U, D, S, T))
