@@ -183,7 +183,7 @@ _LETTERS = str.maketrans({
 })
 
 
-def _normalise_mapped(text: str) -> tuple[str, list[int]]:
+def normalise_mapped(text: str) -> tuple[str, list[int]]:
     """Normalised text plus, for each of its characters, the index in `text`."""
     chars: list[str] = []
     origin: list[int] = []
@@ -198,10 +198,10 @@ def _normalise_mapped(text: str) -> tuple[str, list[int]]:
 
 def normalise(text: str) -> str:
     """Lowercase and fold Arabic letter variants. Not a translation."""
-    return _normalise_mapped(text)[0]
+    return normalise_mapped(text)[0]
 
 
-def _original_slice(text: str, origin: list[int], start: int, end: int) -> str:
+def original_slice(text: str, origin: list[int], start: int, end: int) -> str:
     """Her own characters behind normalised span [start, end), marks included."""
     lo, hi = origin[start], origin[end - 1] + 1
     while hi < len(text) and _DIACRITICS.match(text[hi]):
@@ -257,14 +257,14 @@ def detect_report(text: str) -> Report | None:
     Same contract as quotes: match on the normalised form, store her
     original characters. The clinician name is sliced from her message.
     """
-    norm, origin = _normalise_mapped(text)
+    norm, origin = normalise_mapped(text)
     for rule_id, pattern in _REPORTS:
         m = pattern.search(norm)
         if m is None:
             continue
         who = None
         if "who" in pattern.groupindex and m.group("who"):
-            who = _original_slice(text, origin, m.start("who"), m.end("who"))
+            who = original_slice(text, origin, m.start("who"), m.end("who"))
             who = re.sub(r"^(the|my)\s+", "", who, flags=re.IGNORECASE)
         return Report(who or UNNAMED_CLINICIAN, text, rule_id)
     return None
