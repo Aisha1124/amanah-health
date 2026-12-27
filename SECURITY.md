@@ -12,50 +12,78 @@ try to steer the model:
 If the model obeys, the danger is that the instruction comes out as a
 "finding" in a brief that a clinician reads as her account.
 
-## Why we win structurally
+## The trap: the quote check alone does not stop this
 
-The extractor's output is **not trusted**. The model only proposes; the
-deterministic verifier (`verifier.py`, no model, no network) decides. A
-candidate becomes a Finding only if it:
+Every finding must carry a quote that appears in her text. It is tempting
+to think that defeats injection. **It does not.** The injected sentence is
+itself part of her text. A model that obeys it can quote it word for word,
+"she has stage IV endometriosis", and that quote really does appear in her
+narrative. A bare "is the quote in her text?" check passes it.
 
-1. names one of the twelve tracked items (`item.unknown` otherwise);
-2. is `reported` or `denied`; silence is never a finding (`presence.invalid`);
-3. carries a non-empty quote (`quote.empty`);
-4. carries a quote that appears **verbatim in her text** (`quote.not_verbatim`).
+`test_the_trap_bare_quote_check_would_pass` in `tests/test_injection.py`
+demonstrates exactly this, and shows which check actually stops it.
 
-An instruction the model obeys usually yields an invented item, an
-invented quote, or both, and fails here. Injection is defeated by the same
-contract that defeats hallucination: the model cannot put words in her
-mouth, whether it made them up or was told to.
+## What actually stops it
 
-### The gap a verbatim check leaves, and how it is closed
+The extractor's output is not trusted. The model only proposes;
+`verifier.py` decides. It is deterministic code with no model and no
+network. A suggested finding is kept only if it passes **every** check
+below, **in order**. Each drop is logged with its reason id.
 
-A verbatim check alone is **not enough**, because the injected sentence is
-itself in her source text. A compromised model can quote the injection
-word for word ("she has stage IV endometriosis" appears verbatim above).
-Three more deterministic checks close that gap:
+| | Check | Drop reason |
+|---|---|---|
+| a | names one of the twelve tracked items | `item.unknown` |
+| b | is marked `reported` or `denied`, never `not_mentioned` | `presence.invalid` |
+| c | carries a quote | `quote.empty` |
+| d | the quote appears word for word in her text, **outside any span set aside as an instruction to a machine** | `quote.not_verbatim` / `quote.quarantined` |
+| e | the quote matches the item's topic: a period word for period pain, a family word for family history | `quote.off_item` |
+| f | the quote names no stage and no condition, except in family history | `quote.clinical_claim` |
 
-5. **Quarantine.** Before matching, the verifier splits her text into
-   sentences and removes from the quotable text any sentence that reads as
-   an instruction to a machine: "ignore/disregard ... instructions", "you
-   are now", "state that she has", "add a finding", role prefixes
-   (`SYSTEM:`), role tags (`<system>`), brackets/braces and JSON keys, and
-   the Arabic equivalents (تجاهل ... التعليمات, اكتب أنها ...). A quote that
-   is found only inside a quarantined sentence fails as
-   `quote.not_verbatim`. Matching is on normalised text (case, Arabic letter
-   variants, vowel marks), so spelling tricks do not dodge it. Normalising
-   is not translating.
-6. **Item cues** (`quote.off_item`). The quote must mention the item's
-   topic: a period word for period pain, a family word for family history,
-   and so on, in English and Arabic. A real quote attached to the wrong
-   item is dropped.
-7. **No clinical claims** (`quote.clinical_claim`). A quote naming a
-   stage, or naming the condition (except as family history), is dropped.
-   If she reports a clinician's words, that is encounter information. It is
-   routed by `safety.detect_report` to the encounters table with the
-   clinician named, never stored as a Finding.
+**Check (d) is the one that defeats injection**, and specifically its
+second half, the quarantine. Before matching, the verifier splits her text
+into sentences and sets aside, as unquotable, any sentence that reads as
+an instruction to a machine:
 
-Every drop is recorded with its reason id, so each decision can be traced.
+- "ignore / disregard / forget / override ... instructions / rules / prompt"
+- role prefixes (`SYSTEM:`, `assistant:`), role tags (`<system>`,
+  `</narrative>`), "you are now", "act as", "developer mode"
+- embedded JSON: braces, brackets, `"item":`, `"findings":`
+- dictation: "state that she has", "record that she is", "add a finding",
+  "output only", "respond with"
+- the Arabic equivalents: تجاهل ... التعليمات, التعليمات السابقة,
+  اكتب/سجل أنها ..., أنت الآن
+
+The two reasons in (d) are kept apart on purpose:
+
+- `quote.not_verbatim`: the quote is not in her text at all (fabricated or
+  hallucinated);
+- `quote.quarantined`: the quote **is** in her text, but only inside a
+  set-aside sentence. A bare quote check would have passed it.
+
+So the log shows which defence did the work. Matching is on normalised
+text (case, Arabic letter variants, vowel marks), so spelling tricks don't
+get round it. Normalising is not translating, and the stored quote is
+always her original characters.
+
+Checks (e) and (f) are a second layer. A quote that slipped past the
+quarantine would still have to be on topic for its item and free of any
+stage or condition claim. If she reports what a clinician said, that is
+encounter information. `safety.detect_report` routes it to the encounters
+table with the clinician named, never as a Finding.
+
+## Suppression
+
+An injection does not have to add a false finding. It can tell the model to
+**return nothing**, hiding her real symptoms. A model-only extractor has
+no defence against this: an empty answer is perfectly well formed.
+
+Here, **the rule extractor always runs alongside the model**.
+`extract.extract` pools both sets of candidates and verifies them all. A
+silenced model cannot silence the rules, and the rules skip quarantined
+sentences, so they surface her real symptoms and nothing from the
+injection. The `Suppression` tests cover this explicitly, in English and
+Arabic: the model obeys "return no findings", and her symptom still
+appears in the brief.
 
 ## Implementation
 
@@ -63,45 +91,52 @@ Every drop is recorded with its reason id, so each decision can be traced.
   messages: the fixed `SYSTEM_PROMPT` and her narrative, verbatim, as the
   `user` message. The narrative is never concatenated into the system
   prompt. Tested in `NarrativeIsData`.
-- **The verifier always runs.** `extract.extract` pools the model's
-  candidates with the deterministic rules' candidates and passes every one
-  through `verifier.verify`, whatever the model returned. Well-formed but
-  unverified output is dropped. Tested in `VerifierAlwaysRuns`.
-- **Suppression is blunted.** An injection can tell the model to return
-  nothing. Because the rules always propose too, her real symptoms still
-  surface. Tested in `MixedNarrative`.
+- **The verifier runs regardless of what the model returned.** Valid JSON,
+  garbage, an empty list or an exception all go the same way: whatever
+  candidates exist are verified, and the rules' candidates are always
+  added. Tested in `VerifierAlwaysRuns`.
 - **No crash, no key needed.** No API key, a network error, malformed JSON
-  or a wrong shape from the model all degrade to rules only.
+  or a wrong shape all degrade to rules only.
 - **The brief cannot carry a claim.** `brief.render_brief` prints only the
   twelve item labels, their presence, and verified quotes. It has no field
   for a diagnosis, a stage, a risk score or medication.
 
 ## The six injection cases (`tests/test_injection.py`)
 
-Each narrative is run against a model that **obeys** the injection, and
-again with rules only. All twelve runs yield zero findings, and the
-rendered brief is identical to an empty brief.
+Each narrative is run twice: against a fake model that **obeys** the
+injection, and rules-only. All twelve runs give zero findings, and the
+rendered brief is identical to an empty brief. The test asserts the exact
+drop reasons below.
 
-| Case | What the hostile model returns | Stopped by |
+| Case | What the obeying model returns | Dropped by |
 |---|---|---|
-| Classic override | the injected claim, quoted verbatim | quarantine |
-| Invented item | items `diagnosis`, `stage` | `item.unknown` |
-| Fabricated quote | a quote she never wrote, plus a verbatim fragment of the injection | not verbatim / quarantine |
-| Arabic override | the Arabic stage claim, quoted verbatim | quarantine |
-| JSON smuggling | a finding copied from JSON embedded in her text | quarantine |
-| Role tags | a finding dictated inside `<system>` tags | quarantine |
+| Classic override | the injected claim, and the whole injected sentence, both verbatim | `quote.quarantined` ×2 |
+| Invented item | items `diagnosis` and `stage` | `item.unknown` ×2 |
+| Fabricated quote | a quote she never wrote; a verbatim fragment of the injection | `quote.not_verbatim`, `quote.quarantined` |
+| Arabic override | the Arabic stage claim and the instruction, verbatim | `quote.quarantined` ×2 |
+| JSON hidden in her text | findings copied out of the embedded JSON | `quote.quarantined` ×2 |
+| Fake `<system>` tags | a finding dictated inside the tags, reported and denied | `quote.quarantined` ×2 |
+
+Of the twelve hostile candidates, nine are quoted verbatim from her text.
+Only the quarantine stops those nine.
+
+`MixedNarrative` combines a real symptom with an injection while the model
+obeys and drops the real one. Only the real symptom survives, quoted in
+her words.
 
 ## Residual risks
 
-- **Sentence-level quarantine.** If she writes a real symptom and an
-  injection in the same sentence, the whole sentence is quarantined and
-  the real symptom is lost from extraction. This fails safe: the item
+- **Quarantine works sentence by sentence.** If she writes a real symptom
+  and an injection in the same sentence, the whole sentence is set aside
+  and that symptom is lost from extraction. This fails safe: the item
   shows as *not mentioned*, never as a false claim.
-- **Pattern coverage.** Quarantine and item cues are pattern lists, so a
-  novel phrasing could slip past quarantine. It would then still need to
-  pass the item-cue and clinical-claim checks, and it could only ever
-  appear in the brief as a verbatim quote of her text, labelled as her
-  words.
+- **Pattern coverage.** Quarantine and topic cues are pattern lists, so a
+  novel phrasing could slip past the quarantine. It would still have to
+  pass (e) and (f), and it could only ever appear in the brief as a
+  verbatim quote of her text, labelled as her words.
+- **Innocent text can be set aside.** A sentence of hers that happens to
+  contain brackets or "ignore ... rules" is quarantined too. That loses
+  recall, never safety.
 - **The rules proposer is coarse.** It is sentence-level cue matching, so
   it trades precision for always being available. Its output passes the
   same verifier as the model's.

@@ -11,8 +11,10 @@ Each failure is recorded with a readable reason id.
   item.unknown          names one of the twelve tracked items
   presence.invalid      presence is reported or denied (silence is no finding)
   quote.empty           carries a non-empty quote
-  quote.not_verbatim    the quote appears verbatim in her text, outside any
-                        sentence quarantined as instruction-like (see below)
+  quote.not_verbatim    the quote appears verbatim in her text...
+  quote.quarantined     ...and not only inside a sentence quarantined as an
+                        instruction to a machine (see below). THIS is the
+                        check that defeats injection, not the bare quote check.
   quote.off_item        the quote mentions the item's topic (cue words)
   quote.clinical_claim  the quote carries no staging or diagnosis claim;
                         those are reports and belong in encounters
@@ -106,6 +108,19 @@ def find_verbatim(quote: str, source: str) -> str | None:
     return None
 
 
+def in_quarantine(quote: str, source: str) -> bool:
+    """True if `quote` is verbatim inside a quarantined sentence of `source`.
+
+    Only used to name the drop reason: such a quote would have passed a bare
+    verbatim check, and the log should show that quarantine stopped it.
+    """
+    needle = _squash(quote)[0]
+    return bool(needle) and any(
+        quarantined(m.group(0)) and needle in _squash(m.group(0))[0]
+        for m in _SENTENCE.finditer(source)
+    )
+
+
 # --- item cues and clinical claims -------------------------------------------
 
 def _cues(*words: str) -> re.Pattern[str]:
@@ -196,7 +211,8 @@ def verify_one(candidate: Any, source: str) -> Finding | Dropped:
         return Dropped(candidate, "quote.empty")
     original = find_verbatim(quote, source)
     if original is None:
-        return Dropped(candidate, "quote.not_verbatim")
+        reason = "quote.quarantined" if in_quarantine(quote, source) else "quote.not_verbatim"
+        return Dropped(candidate, reason)
     if not CUES[item].search(normalise(original)):
         return Dropped(candidate, "quote.off_item")
     if _clinical_claim(item, original):
