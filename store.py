@@ -1,0 +1,261 @@
+"""Append-only SQLite record for Amanah Health.
+
+Rows are only ever inserted. A correction is a new row that names the row
+it supersedes; reads show the latest, the record keeps both. The database
+itself refuses changes to existing rows via triggers, so the rule holds
+even for code that does not go through this module.
+
+Migrations are additive only: new tables, new nullable columns.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+
+from schema import ClinicalBrief, CycleRelation, Finding, Presence, TrackedItem
+
+DEFAULT_DB = "amanah.db"
+TABLES = ("entries", "encounters", "cycles", "preferences")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS entries (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    date           TEXT NOT NULL,
+    item           TEXT NOT NULL,
+    presence       TEXT NOT NULL,
+    source_quote   TEXT NOT NULL,
+    cycle_relation TEXT NOT NULL,
+    cycle_day      INTEGER,
+    supersedes     INTEGER REFERENCES entries(id),
+    recorded_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS encounters (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    date        TEXT NOT NULL,
+    clinician   TEXT NOT NULL,
+    raised      TEXT NOT NULL,
+    outcome     TEXT NOT NULL,
+    examined    INTEGER,  -- 1 yes, 0 no, NULL not recorded
+    imaging     INTEGER,
+    referred    INTEGER,
+    supersedes  INTEGER REFERENCES encounters(id),
+    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS cycles (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_start TEXT NOT NULL,
+    supersedes   INTEGER REFERENCES cycles(id),
+    recorded_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS preferences (
+    id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+    requests_female_clinician INTEGER NOT NULL,
+    recorded_at               TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+_GUARD = """
+CREATE TRIGGER IF NOT EXISTS {t}_append_only_u BEFORE UPDATE ON {t}
+BEGIN SELECT RAISE(ABORT, 'append-only: {t} rows cannot change'); END;
+CREATE TRIGGER IF NOT EXISTS {t}_append_only_d BEFORE DELETE ON {t}
+BEGIN SELECT RAISE(ABORT, 'append-only: {t} rows cannot be removed'); END;
+"""
+
+
+def connect(path: str | None = None) -> sqlite3.Connection:
+    """Open the record at `path`, else $AMANAH_DB, else ./amanah.db."""
+    path = path or os.environ.get("AMANAH_DB") or DEFAULT_DB
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.executescript(_SCHEMA + "".join(_GUARD.format(t=t) for t in TABLES))
+    return conn
+
+
+def _iso(d: date | str) -> str:
+    return (d if isinstance(d, date) else date.fromisoformat(d)).isoformat()
+
+
+def _flag(value: bool | None) -> int | None:
+    return None if value is None else int(bool(value))
+
+
+def _current(table: str) -> str:
+    """Rows of `table` that no later row supersedes."""
+    return (
+        f"SELECT * FROM {table} WHERE id NOT IN "
+        f"(SELECT supersedes FROM {table} WHERE supersedes IS NOT NULL)"
+    )
+
+
+# --- entries ---------------------------------------------------------------
+
+def add_entry(
+    conn: sqlite3.Connection,
+    on: date | str,
+    finding: Finding,
+    cycle_day: int | None = None,
+    supersedes: int | None = None,
+) -> int | None:
+    """Record a Finding. An unsubstantiated Finding is dropped: returns None."""
+    if not finding.is_substantiated():
+        return None
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO entries (date, item, presence, source_quote,"
+            " cycle_relation, cycle_day, supersedes) VALUES (?,?,?,?,?,?,?)",
+            (_iso(on), finding.item.value, finding.presence.value,
+             finding.source_quote, finding.cycle_relation.value,
+             cycle_day, supersedes),
+        )
+    return cur.lastrowid
+
+
+def brief(conn: sqlite3.Connection) -> ClinicalBrief:
+    """Latest current entry per item."""
+    rows = conn.execute(_current("entries") + " ORDER BY id DESC").fetchall()
+    seen: set[str] = set()
+    findings = []
+    for r in rows:
+        if r["item"] in seen:
+            continue
+        seen.add(r["item"])
+        findings.append(Finding(
+            TrackedItem(r["item"]), Presence(r["presence"]),
+            r["source_quote"], CycleRelation(r["cycle_relation"]),
+        ))
+    return ClinicalBrief(tuple(findings))
+
+
+# --- encounters ------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Encounter:
+    id: int
+    date: str
+    clinician: str
+    raised: str
+    outcome: str
+    examined: bool | None
+    imaging: bool | None
+    referred: bool | None
+
+
+def add_encounter(
+    conn: sqlite3.Connection,
+    on: date | str,
+    clinician: str,
+    raised: str,
+    outcome: str,
+    examined: bool | None = None,
+    imaging: bool | None = None,
+    referred: bool | None = None,
+    supersedes: int | None = None,
+) -> int:
+    """Record what the clinician did. None means not recorded, not 'no'."""
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO encounters (date, clinician, raised, outcome,"
+            " examined, imaging, referred, supersedes)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (_iso(on), clinician, raised, outcome, _flag(examined),
+             _flag(imaging), _flag(referred), supersedes),
+        )
+    return cur.lastrowid
+
+
+def encounters(conn: sqlite3.Connection) -> list[Encounter]:
+    rows = conn.execute(_current("encounters") + " ORDER BY date, id").fetchall()
+
+    def b(v: int | None) -> bool | None:
+        return None if v is None else bool(v)
+
+    return [
+        Encounter(r["id"], r["date"], r["clinician"], r["raised"], r["outcome"],
+                  b(r["examined"]), b(r["imaging"]), b(r["referred"]))
+        for r in rows
+    ]
+
+
+def dismissal_summary(conn: sqlite3.Connection) -> str:
+    """One paragraph, readable in about four seconds. Facts only, no judgement."""
+    encs = encounters(conn)
+    if not encs:
+        return "No appointments recorded."
+    n = len(encs)
+    since = date.fromisoformat(encs[0].date).strftime("%b %Y")
+    parts = []
+    for label, attr in (("examined", "examined"), ("imaged", "imaging"),
+                        ("referred", "referred")):
+        values = [getattr(e, attr) for e in encs]
+        text = f"{label} {values.count(True)}"
+        unknown = values.count(None)
+        if unknown:
+            text += f" ({unknown} not recorded)"
+        parts.append(text)
+    last = encs[-1]
+    last_on = date.fromisoformat(last.date).strftime("%d %b %Y")
+    return (
+        f"Raised at {n} appointment{'s' if n != 1 else ''} since {since}; "
+        f"{', '.join(parts)}. "
+        f"Last ({last_on}, {last.clinician}): “{last.outcome}”."
+    )
+
+
+# --- cycles and preferences ------------------------------------------------
+
+def add_period_start(conn: sqlite3.Connection, on: date | str,
+                     supersedes: int | None = None) -> int:
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO cycles (period_start, supersedes) VALUES (?,?)",
+            (_iso(on), supersedes),
+        )
+    return cur.lastrowid
+
+
+def period_starts(conn: sqlite3.Connection) -> list[str]:
+    return [r["period_start"] for r in
+            conn.execute(_current("cycles") + " ORDER BY period_start")]
+
+
+def set_female_clinician_preference(conn: sqlite3.Connection,
+                                    requested: bool) -> int:
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO preferences (requests_female_clinician) VALUES (?)",
+            (int(requested),),
+        )
+    return cur.lastrowid
+
+
+def requests_female_clinician(conn: sqlite3.Connection) -> bool | None:
+    """Latest stated preference; None if she has never stated one."""
+    row = conn.execute(
+        "SELECT requests_female_clinician FROM preferences ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return None if row is None else bool(row[0])
+
+
+if __name__ == "__main__":
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        conn = connect(os.path.join(tmp, "demo.db"))
+        print("journal_mode:", conn.execute("PRAGMA journal_mode").fetchone()[0])
+        add_encounter(conn, "2024-03-02", "GP (Dr A)", "painful periods",
+                      "told period pain is normal", examined=False,
+                      imaging=False, referred=False)
+        add_encounter(conn, "2024-07-15", "GP (Dr B)", "pain during sex",
+                      "prescribed the pill", examined=True, imaging=False,
+                      referred=False)
+        add_encounter(conn, "2024-11-12", "GP (Dr C)", "pain every month",
+                      "come back if it gets worse", imaging=False,
+                      referred=False)
+        print(f"encounters inserted: {len(encounters(conn))}")
+        print(dismissal_summary(conn))
+        conn.close()
