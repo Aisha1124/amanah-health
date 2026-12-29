@@ -80,12 +80,14 @@ class McpPanel(unittest.TestCase):
             for name, tool in server.tools.items():
                 real[f"{module}.{name}"] = "ro" if tool.read_only else "ao"
         self.assertEqual(listed, real)
-        self.assertIn("No update tool. No delete tool. A test proves neither exists.", HTML)
+        self.assertIn("No update tool. No delete tool. A test proves neither exists.", JS)
+        self.assertIn('data-i18n="mcpNote"', HTML)
 
 
 class SampleRecord(unittest.TestCase):
     def test_label_only_when_the_record_is_the_sample(self):
-        self.assertIn("Sample record — synthetic, for demonstration", HTML)
+        self.assertIn("Sample record — synthetic, for demonstration", JS)
+        self.assertIn('data-i18n="sampleLabel"', HTML)
         self.assertIn('$("sample-label").hidden = !rec.sample', JS)
         with tempfile.TemporaryDirectory() as tmp:
             with closing(store.connect(os.path.join(tmp, "s.db"))) as conn:

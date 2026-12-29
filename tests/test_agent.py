@@ -27,8 +27,10 @@ ALL_NG73 = NON_PERIOD + (said(I.DYSMENORRHOEA), said(I.CYCLICAL_GI),
                          said(I.CYCLICAL_URINARY, P.DENIED))
 
 
-def obs(findings=(), starts=CYCLE_28, appointment=date(2027, 1, 26), today=TODAY):
-    return Observation(today, appointment, tuple(starts), ClinicalBrief(tuple(findings)))
+def obs(findings=(), starts=CYCLE_28, appointment=date(2027, 1, 26), today=TODAY,
+        consent=None):
+    return Observation(today, appointment, tuple(starts), ClinicalBrief(tuple(findings)),
+                       sensitive_consent=consent)
 
 
 class FourActions(unittest.TestCase):
@@ -64,7 +66,7 @@ class DeliberateInaction(unittest.TestCase):
 
     def test_never_waits_while_something_can_be_asked_now(self):
         # Dysmenorrhoea is better later, but dyspareunia is not: ask, don't wait.
-        d = decide(obs(NON_PERIOD[:1] + NON_PERIOD[2:]))
+        d = decide(obs(NON_PERIOD[:1] + NON_PERIOD[2:], consent="yes"))
         self.assertEqual(d.action, Action.ASK_NOW)
         self.assertEqual(d.questions[0], I.DEEP_DYSPAREUNIA)
         self.assertNotIn(I.DYSMENORRHOEA, d.questions)
@@ -101,7 +103,7 @@ class Questions(unittest.TestCase):
         self.assertEqual(d.questions[0], I.FAMILY_HISTORY)
         self.assertEqual(d.questions[1:],
                          (I.ANALGESIA_RESPONSE, I.SYMPTOM_DURATION))
-        self.assertEqual(decide(obs()).questions,
+        self.assertEqual(decide(obs(consent="yes")).questions,
                          (I.CHRONIC_PELVIC_PAIN, I.DEEP_DYSPAREUNIA, I.INFERTILITY))
 
     def test_silence_is_not_observation_but_a_denial_is(self):
@@ -208,7 +210,7 @@ class UndatedReportDate(unittest.TestCase):
     def with_report(self, findings=(), **kw):
         o = obs(findings, **kw)
         return Observation(o.today, o.appointment, o.period_starts, o.record,
-                           o.last_input, ("GP",))
+                           o.last_input, ("GP",), sensitive_consent="yes")
 
     def test_date_is_asked_within_three_questions(self):
         d = decide(self.with_report())

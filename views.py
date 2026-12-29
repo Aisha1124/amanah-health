@@ -10,8 +10,8 @@ from typing import Any
 
 import agent
 import store
-from brief import NG73_HEADING, NG73_SOURCE, ng73_count, overall
-from schema import NICE, NICE_FAMILY, SUPPLEMENTARY, TrackedItem
+from brief import NG73_HEADING, NG73_SOURCE, ng73_count, ng73_not_asked, overall
+from schema import NICE, NICE_FAMILY, NOT_ASKED_REASON, SUPPLEMENTARY, TrackedItem
 
 
 def finding(f) -> dict:
@@ -39,7 +39,12 @@ def decision(d: agent.Decision) -> dict:
             "dates_for": list(d.dates_for),
             "until": d.until.isoformat() if d.until else None,
             "offer_brief": d.offer_brief,
-            "held": [i.value for i in d.held], "held_prompts": list(d.held_prompts)}
+            "held": [i.value for i in d.held], "held_prompts": list(d.held_prompts),
+            "language": d.language,
+            "choices": [{"id": c, "prompt": agent.CHOICES[c][d.language],
+                         "options": [{"value": v, "label": label[d.language]}
+                                     for v, label in agent.CHOICES[c]["options"]]}
+                        for c in d.choices]}
 
 
 GROUP = {NICE: "1.3.1", NICE_FAMILY: "1.3.2", SUPPLEMENTARY: "supplementary"}
@@ -55,6 +60,7 @@ def record(conn: sqlite3.Connection, today: date | None = None,
     obs = agent.observe(conn, today)
     c = agent.cycle(obs)
     reported, denied, silent = ng73_count(rec)
+    not_asked = ng73_not_asked(rec)
     return {
         "sample": sample,
         "today": today.isoformat(),
@@ -69,7 +75,11 @@ def record(conn: sqlite3.Connection, today: date | None = None,
         "criteria": [{"item": i.value, "label": i.label, "group": GROUP[i.source],
                       "presence": overall(rec, i).value} for i in agent.PRIORITY],
         "tally": {"1.3.1": {"reported": reported, "denied": denied, "not_mentioned": silent,
-                            "of": reported + denied + silent},
+                            "not_asked": not_asked,
+                            "of": reported + denied + silent + not_asked},
                   "1.3.2": overall(rec, TrackedItem.FAMILY_HISTORY).value},
         "guideline": {"heading": NG73_HEADING, "source": NG73_SOURCE},
+        "not_asked_reason": NOT_ASKED_REASON,
+        "sensitive_consent": obs.sensitive_consent,
+        "female_clinician": obs.female_clinician,
     }

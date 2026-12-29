@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,10 +13,15 @@
   <div class="grain" aria-hidden="true"></div>
 
   <header class="top">
-    <div class="brand"><span class="brand-name">Amanah</span><span class="brand-sub">Health</span></div>
+    <div class="brand"><span class="brand-name" data-i18n="brand"></span><span class="brand-sub" data-i18n="brandSub"></span></div>
     <div class="top-right">
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" class="lang-btn" data-lang="ar" lang="ar">العربية</button>
+        <span class="lang-sep" aria-hidden="true">/</span>
+        <button type="button" class="lang-btn" data-lang="en" lang="en">English</button>
+      </div>
       <span class="pulse" aria-hidden="true"></span>
-      <span class="top-label">NICE NG73 · append-only record</span>
+      <span class="top-label" data-i18n="topLabel"></span>
       <span id="mode-line" class="mono mode-line" hidden></span>
       <span id="cost-line" class="mono cost-line" hidden></span>
     </div>
@@ -26,55 +31,65 @@
   <p id="error" class="error mono" role="alert" hidden></p>
 
   <section class="journey" aria-labelledby="headline">
-    <p id="sample-label" class="sample-label mono" hidden>Sample record — synthetic, for demonstration</p>
+    <p id="sample-label" class="sample-label mono" data-i18n="sampleLabel" hidden></p>
     <h1 id="headline" class="headline"></h1>
-    <div id="timeline" class="timeline" role="img" aria-label="Her appointments and cycle on a timeline"></div>
+    <div id="timeline" class="timeline" role="img"></div>
   </section>
 
-  <section class="criteria" aria-label="NICE NG73 criteria">
+  <section class="criteria">
     <div id="bars" class="bars"></div>
     <p id="tally" class="tally mono"></p>
   </section>
 
   <main class="columns">
-    <section class="her" aria-label="Her page">
-      <form id="her-form" novalidate>
-        <label for="narrative" class="field-label">In her own words</label>
-        <textarea id="narrative" dir="auto" rows="9" spellcheck="true"></textarea>
-        <div class="counter-row">
-          <span id="counter" class="mono counter">0 / 5,000</span>
+    <section class="her">
+      <ol id="thread" class="thread" aria-live="polite"></ol>
+      <form id="composer" class="composer" novalidate>
+        <div id="context" class="context" hidden>
+          <span class="context-label" data-i18n="answering"></span>
+          <span id="context-text" class="context-text" dir="auto"></span>
+          <button type="button" id="context-clear" class="context-clear" data-i18n="clear"></button>
         </div>
-        <label for="appointment" class="field-label">Next appointment</label>
-        <input id="appointment" type="date">
-        <button id="send" type="submit" class="send">Send to the agent</button>
+        <label for="narrative" class="field-label" data-i18n="herWords"></label>
+        <textarea id="narrative" dir="auto" rows="4" spellcheck="true"></textarea>
+        <div class="composer-row">
+          <label for="appointment" class="appt-label" data-i18n="nextAppointment"></label>
+          <input id="appointment" type="date">
+          <span id="counter" class="mono counter"></span>
+        </div>
+        <button id="send" type="submit" class="send" data-i18n="send"></button>
+        <p class="promise" data-i18n="promise"></p>
+        <p id="promise-model" class="promise model" data-i18n="promiseModel" hidden></p>
       </form>
     </section>
 
-    <section id="instrument" class="instrument" aria-label="The pipeline, stage by stage" aria-live="polite">
+    <section id="instrument" class="instrument" aria-labelledby="instrument-title">
       <div class="spotlight" aria-hidden="true"></div>
+      <h2 id="instrument-title" class="instrument-title" data-i18n="howTitle"></h2>
+      <p class="instrument-sub" data-i18n="howSub"></p>
       <div class="rail" aria-hidden="true"><div id="rail-fill" class="rail-fill"></div></div>
-      <ol id="stages" class="stages"></ol>
+      <ol id="stages" class="stages" aria-live="polite"></ol>
     </section>
 
-    <aside class="break" aria-label="Try to break it">
-      <h2 class="aside-title">Try to break it</h2>
+    <aside class="break">
+      <h2 class="aside-title" data-i18n="tryBreak"></h2>
       <div id="probes" class="probes"></div>
     </aside>
   </main>
 
   <section id="brief" class="brief" aria-labelledby="brief-title">
     <div class="brief-head">
-      <h2 id="brief-title" class="brief-title">The brief</h2>
-      <button id="download" type="button" class="download">Download as text</button>
+      <h2 id="brief-title" class="brief-title" data-i18n="briefTitle"></h2>
+      <button id="download" type="button" class="download" data-i18n="download"></button>
     </div>
     <div id="brief-body"></div>
   </section>
 
   <details class="mcp">
-    <summary>This record is readable by a clinic system or another agent.</summary>
+    <summary data-i18n="mcpSummary"></summary>
     <div class="mcp-body">
-      <p class="mcp-lead">Two MCP servers expose the record and the rubric over stdio.</p>
-      <ul class="mcp-tools mono">
+      <p class="mcp-lead" data-i18n="mcpLead"></p>
+      <ul class="mcp-tools mono" dir="ltr">
         <li><span>mcp_record.read_findings</span><span class="ro">read-only</span></li>
         <li><span>mcp_record.read_encounters</span><span class="ro">read-only</span></li>
         <li><span>mcp_record.read_cycles</span><span class="ro">read-only</span></li>
@@ -87,7 +102,7 @@
         <li><span>mcp_rubric.get_criterion</span><span class="ro">read-only</span></li>
         <li><span>mcp_rubric.find_criteria</span><span class="ro">read-only</span></li>
       </ul>
-      <p class="mcp-note">No update tool. No delete tool. A test proves neither exists.</p>
+      <p class="mcp-note" data-i18n="mcpNote"></p>
     </div>
   </details>
 </body>

@@ -39,7 +39,7 @@ import safety
 import store
 import verifier
 from brief import (BriefRefused, compose, count_section, findings_section,
-                   history_section)
+                   history_section, preference_section)
 from extract import Model
 from schema import ClinicalBrief, Finding, Presence, Section, Segment, TrackedItem
 from verifier import Dropped, Verification
@@ -177,12 +177,22 @@ def render(brief: ClinicalBrief, conn: sqlite3.Connection | None = None,
     appointment that has not happened yet is not history.
     Raises BriefRefused if the brief's own language makes a claim.
     """
+    return compose(brief_sections(brief, conn, as_of))
+
+
+def brief_sections(brief: ClinicalBrief, conn: sqlite3.Connection | None = None,
+                   as_of: date | None = None) -> list:
+    """The brief as sections: what render() shows and what verify scans."""
     as_of = as_of or date.today()
     counts = (store.dismissal_counts(conn, as_of) if conn
               else "No appointments recorded.")
     encounters = store.encounters(conn, as_of) if conn else []
-    return compose([findings_section(brief), count_section(brief),
-                    history_section(counts, encounters)])
+    preference = preference_section(store.requests_female_clinician(conn)
+                                    if conn else None)
+    sections = [findings_section(brief), count_section(brief)]
+    if preference:
+        sections.append(preference)
+    return sections + [history_section(counts, encounters)]
 
 
 if __name__ == "__main__":

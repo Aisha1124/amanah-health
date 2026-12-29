@@ -163,6 +163,7 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
     first_call = len(extract.USAGE)
     result = {"notice": notice,
               "model": {"mode": mode, "name": extract.OPENAI_MODEL if use_model else None},
+              "language": safety.majority_language(narrative) or "en",
               "stages": [], "halted": None, "warned": False, "cost": None}
     on_event("start", result)
 
@@ -293,9 +294,7 @@ def brief_stages(conn: sqlite3.Connection, today: date, last_input: str | None,
 
     _begin(on_event, first + 1, "verify")
     record = store.brief(conn)
-    sections = [findings_section(record), count_section(record),
-                history_section(store.dismissal_counts(conn, today),
-                                store.encounters(conn, today))]
+    sections = generator.brief_sections(record, conn, today)  # exactly what renders
     end({"n": first + 1, "name": "verify",
          "problems": [{"reason": p.reason, "section": p.section, "text": p.text}
                       for p in verifier.check_brief(sections)],

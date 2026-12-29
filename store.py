@@ -16,10 +16,11 @@ from dataclasses import dataclass
 from datetime import date
 
 from safety import Report
-from schema import ClinicalBrief, CycleRelation, Finding, Presence, TrackedItem
+from schema import (SENSITIVE_ITEMS, ClinicalBrief, CycleRelation, Finding, Presence,
+                    TrackedItem)
 
 DEFAULT_DB = "amanah.db"
-TABLES = ("entries", "encounters", "cycles", "preferences")
+TABLES = ("entries", "encounters", "cycles", "preferences", "consents")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS entries (
@@ -55,6 +56,12 @@ CREATE TABLE IF NOT EXISTS preferences (
     id                        INTEGER PRIMARY KEY AUTOINCREMENT,
     requests_female_clinician INTEGER NOT NULL,
     recorded_at               TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS consents (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic       TEXT NOT NULL,
+    choice      TEXT NOT NULL,
+    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 """
 
@@ -145,7 +152,9 @@ def brief(conn: sqlite3.Connection) -> ClinicalBrief:
             TrackedItem(r["item"]), Presence(r["presence"]),
             r["source_quote"], CycleRelation(r["cycle_relation"]),
         ))
-    return ClinicalBrief(tuple(findings))
+    declined = consent(conn, SENSITIVE) in DECLINED
+    return ClinicalBrief(tuple(findings),
+                         frozenset(SENSITIVE_ITEMS) if declined else frozenset())
 
 
 # --- encounters ------------------------------------------------------------
@@ -310,6 +319,30 @@ def set_female_clinician_preference(conn: sqlite3.Connection,
             (int(requested),),
         )
     return cur.lastrowid
+
+
+# --- consent: permission before questions about sex ----------------------------
+
+SENSITIVE = "sensitive_questions"
+CONSENT_CHOICES = ("yes", "not_relevant", "prefer_not")
+DECLINED = ("not_relevant", "prefer_not")
+
+
+def set_consent(conn: sqlite3.Connection, topic: str, choice: str) -> int:
+    """Record her answer. Appended, never changed: the latest one stands."""
+    if topic != SENSITIVE or choice not in CONSENT_CHOICES:
+        raise ValueError(f"unknown consent {topic!r}: {choice!r}")
+    with conn:
+        cur = conn.execute("INSERT INTO consents (topic, choice) VALUES (?, ?)",
+                           (topic, choice))
+    return cur.lastrowid
+
+
+def consent(conn: sqlite3.Connection, topic: str) -> str | None:
+    """Her latest answer on `topic`; None if she has not been asked yet."""
+    row = conn.execute("SELECT choice FROM consents WHERE topic = ? "
+                       "ORDER BY id DESC LIMIT 1", (topic,)).fetchone()
+    return None if row is None else row[0]
 
 
 def requests_female_clinician(conn: sqlite3.Connection) -> bool | None:

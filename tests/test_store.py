@@ -61,6 +61,7 @@ class StoreTests(unittest.TestCase):
             TrackedItem.DYSMENORRHOEA, Presence.REPORTED, "my periods hurt"))
         store.add_encounter(self.conn, "2024-01-02", "Dr A", "pain", "none")
         store.set_female_clinician_preference(self.conn, True)
+        store.set_consent(self.conn, store.SENSITIVE, "prefer_not")
         for table in store.TABLES:
             for sql in (f"UPDATE {table} SET id = id",
                         f"DELETE FROM {table}"):

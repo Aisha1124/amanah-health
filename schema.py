@@ -20,6 +20,8 @@ class Presence(str, Enum):
     REPORTED = "reported"
     DENIED = "denied"
     NOT_MENTIONED = "not_mentioned"
+    # She chose not to be asked. Not silence: a choice, and never a gap.
+    NOT_ASKED = "not_asked"
 
 
 class CycleRelation(str, Enum):
@@ -109,17 +111,25 @@ class Finding:
     def is_substantiated(self) -> bool:
         """True only for a reported or denied Finding that carries her words.
 
-        Silence is not a finding, so NOT_MENTIONED is never substantiated.
+        Silence is not a finding, so NOT_MENTIONED is never substantiated, and
+        NOT_ASKED is a choice she made, not something she said.
         Whether the quote appears verbatim in her text is the verifier's job.
         """
-        if self.presence is Presence.NOT_MENTIONED:
+        if self.presence not in (Presence.REPORTED, Presence.DENIED):
             return False
         return bool(self.source_quote.strip())
+
+
+# Questions about sex are asked only with her permission. If she declines,
+# these items are NOT_ASKED, for this reason, and never counted as gaps.
+SENSITIVE_ITEMS = (TrackedItem.DEEP_DYSPAREUNIA, TrackedItem.ORGASM_PAIN)
+NOT_ASKED_REASON = "she chose not to be asked"
 
 
 @dataclass(frozen=True)
 class ClinicalBrief:
     findings: tuple[Finding, ...] = field(default_factory=tuple)
+    not_asked: frozenset = frozenset()  # items she chose not to be asked about
 
     def substantiated(self) -> tuple[Finding, ...]:
         return tuple(f for f in self.findings if f.is_substantiated())
@@ -132,7 +142,7 @@ class ClinicalBrief:
         for f in reversed(self.substantiated()):
             if f.item is item:
                 return f.presence
-        return Presence.NOT_MENTIONED
+        return Presence.NOT_ASKED if item in self.not_asked else Presence.NOT_MENTIONED
 
 
 # --- the rendered brief: every piece of text says who is speaking ------------

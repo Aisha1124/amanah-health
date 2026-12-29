@@ -15,15 +15,16 @@ from __future__ import annotations
 from typing import Iterable
 
 import verifier
-from schema import (HISTORY, NICE, NICE_FAMILY, SOURCES, SUPPLEMENTARY,
-                    ClinicalBrief, CycleRelation, Line, Presence, Section,
-                    Segment, TrackedItem, Voice)
+from schema import (HISTORY, NICE, NICE_FAMILY, NOT_ASKED_REASON, SOURCES,
+                    SUPPLEMENTARY, ClinicalBrief, CycleRelation, Line, Presence,
+                    Section, Segment, TrackedItem, Voice)
 from verifier import BriefViolation
 
 _STATUS = {
     Presence.REPORTED: "reported",
     Presence.DENIED: "denied",
     Presence.NOT_MENTIONED: "not mentioned",
+    Presence.NOT_ASKED: "not asked",
 }
 
 _CYCLE = {
@@ -79,6 +80,12 @@ def findings_section(brief: ClinicalBrief) -> Section:
         lines.append((_system(_GROUP_HEADING[source]),))
         for item in (i for i in TrackedItem if i.source == source):
             said = [f for f in brief.substantiated() if f.item is item]
+            if not said and item in brief.not_asked:
+                # Silence she chose is not silence: say so, never "not mentioned".
+                lines.append((_system(f"- {item.label}: not asked."),))
+                lines.append((_system(f"    This question was not put to her "
+                                      f"({NOT_ASKED_REASON})."),))
+                continue
             if not said:
                 lines.append((_system(f"- {item.label}: not mentioned"),))
                 continue
@@ -99,20 +106,29 @@ def ng73_count(brief: ClinicalBrief) -> tuple[int, int, int]:
     """(reported, denied, not mentioned) across the NG73 1.3.1 items.
 
     An item counts as reported if she reported it at least once, denied if
-    she only denied it. A count of what she said; it decides nothing.
+    she only denied it. A count of what she said; it decides nothing. Items
+    she chose not to be asked about are not here: see ng73_not_asked().
     """
     said = [overall(brief, i) for i in TrackedItem if i.source == NICE]
     return (said.count(Presence.REPORTED), said.count(Presence.DENIED),
             said.count(Presence.NOT_MENTIONED))
 
 
+def ng73_not_asked(brief: ClinicalBrief) -> int:
+    """NG73 1.3.1 items she chose not to be asked about. Counted apart."""
+    return sum(1 for i in TrackedItem
+               if i.source == NICE and overall(brief, i) is Presence.NOT_ASKED)
+
+
 def overall(brief: ClinicalBrief, item: TrackedItem) -> Presence:
-    """Reported if she ever reported it, denied if she only denied it."""
+    """Reported if she ever reported it, denied if she only denied it; else
+    not asked if she chose that; else not mentioned. Her own words always win:
+    if she raises an item herself, it is hers, whatever she chose."""
     said = {f.presence for f in brief.substantiated() if f.item is item}
     for presence in (Presence.REPORTED, Presence.DENIED):
         if presence in said:
             return presence
-    return Presence.NOT_MENTIONED
+    return Presence.NOT_ASKED if item in brief.not_asked else Presence.NOT_MENTIONED
 
 
 NG73_HEADING = "NICE NG73 criteria for suspected endometriosis"
@@ -124,17 +140,28 @@ NG73_SOURCE = ("NICE guideline NG73, Endometriosis: diagnosis and management, "
 
 def count_section(brief: ClinicalBrief) -> Section:
     reported, denied, silent = ng73_count(brief)
-    total = reported + denied + silent
+    not_asked = ng73_not_asked(brief)
+    total = reported + denied + silent + not_asked
     family = _STATUS[overall(brief, TrackedItem.FAMILY_HISTORY)]
+    asked = f", {not_asked} not asked" if not_asked else ""
     return Section("count", (
         (_system(NG73_HEADING),),
         (_system(f"{NICE} items: {reported} of {total} reported, {denied} denied, "
-                 f"{silent} not mentioned. A count of what she said, not an "
+                 f"{silent} not mentioned{asked}. A count of what she said, not an "
                  f"assessment."),),
         (_system(f"{NICE_FAMILY}, family history: {family}. Listed separately; "
                  f"not part of the 1.3.1 count."),),
         (_system(NG73_SOURCE),),
     ))
+
+
+def preference_section(female_clinician: bool | None) -> Section | None:
+    """Her stated preference, if she gave one. None means she was not asked."""
+    if female_clinician is None:
+        return None
+    return Section("preferences", ((_system(
+        "She would prefer a female clinician." if female_clinician
+        else "She has no preference about the clinician's gender."),),))
 
 
 def history_section(counts: str, encounters: Iterable) -> Section:

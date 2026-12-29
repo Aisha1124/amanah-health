@@ -21,6 +21,11 @@ record carries the language of her most recent input; only then English.
   brief.deadline            D is within BRIEF_LEAD_DAYS: brief now, gaps shown
   ask.now                   some NG73 gap item is no better asked later, or
                             a clinician report has no date (asked, never guessed)
+
+Questions about sex (deep dyspareunia, orgasm pain) are asked only after
+she answers "Yes, ask me". Until she answers, the permission choice is
+offered in their place. If she declines, they are NOT_ASKED: never a gap,
+never raised again.
   wait.next_period          every gap item is best reported during a period,
                             she is not in one, and the next starts before D
   wait.refused              as above, but her next period falls on or after D:
@@ -44,8 +49,8 @@ from enum import Enum
 import safety
 import store
 from brief import ng73_count, overall
-from schema import (NICE, NICE_FAMILY, ClinicalBrief, Presence, SUPPLEMENTARY,
-                    TrackedItem)
+from schema import (NICE, NICE_FAMILY, SENSITIVE_ITEMS, SUPPLEMENTARY, ClinicalBrief,
+                    Presence, TrackedItem)
 
 I = TrackedItem
 MAX_QUESTIONS = 3
@@ -112,6 +117,28 @@ DATE_QUESTION = {
 }
 
 
+# Two courtesies, each offered as a choice, once, until she answers. They are
+# her decisions, recorded as she gives them; the planner never infers them.
+CHOICES = {
+    "sensitive_questions": {
+        "en": "Some of the NICE criteria involve questions about sex. I'll only ask "
+              "if you want me to. Your gynaecologist may still ask.",
+        "ar": "بعض معايير NICE تتضمن أسئلة عن العلاقة الجنسية. لن أسألكِ عنها إلا "
+              "إذا أردتِ ذلك. قد تسألكِ طبيبتكِ النسائية عنها مع ذلك.",
+        "options": (("yes", {"en": "Yes, ask me", "ar": "نعم، اسألني"}),
+                    ("not_relevant", {"en": "Not relevant right now",
+                                      "ar": "لا ينطبق عليّ الآن"}),
+                    ("prefer_not", {"en": "Prefer not to say", "ar": "أفضّل ألا أجيب"})),
+    },
+    "female_clinician": {
+        "en": "Would you prefer a female clinician?",
+        "ar": "هل تفضّلين أن تكون الطبيبة امرأة؟",
+        "options": (("yes", {"en": "Yes", "ar": "نعم"}),
+                    ("no_preference", {"en": "No preference", "ar": "لا يهمني"})),
+    },
+}
+
+
 class Action(str, Enum):
     ASK_NOW = "ASK_NOW"
     WAIT_UNTIL = "WAIT_UNTIL"
@@ -127,6 +154,8 @@ class Observation:
     record: ClinicalBrief
     last_input: str = ""   # her most recent words, for the language only
     undated_reports: tuple[str, ...] = ()  # clinicians, report date not given
+    sensitive_consent: str | None = None   # "yes" | "not_relevant" | "prefer_not"
+    female_clinician: bool | None = None   # her stated preference, if any
 
 
 @dataclass(frozen=True)
@@ -141,6 +170,8 @@ class Decision:
     offer_brief: bool = False       # hand her the brief as it stands, now
     held: tuple[TrackedItem, ...] = ()   # WAIT_UNTIL: asked on `until`, not now
     held_prompts: tuple[str, ...] = ()   # ...as she will read them then
+    choices: tuple[str, ...] = ()        # CHOICES she is offered, by id
+    language: str = "en"                 # the language prompts and choices are in
 
 
 # --- derived facts: pure functions of the observation ------------------------
@@ -187,8 +218,22 @@ def language(obs: Observation) -> str:
 
 def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
     """At most MAX_QUESTIONS: NG73 items first, then supplementary. If a
-    clinician report has no date, one slot is kept for asking it."""
+    clinician report has no date, one slot is kept for asking it.
+
+    A question about sex is never asked without her "yes". Until she has
+    answered, it is withheld and the permission choice is offered instead.
+    """
     ordered = [i for i in PRIORITY if i in items]
+    choices = []
+    if obs.sensitive_consent != "yes":
+        withheld = [i for i in ordered if i in SENSITIVE_ITEMS]
+        ordered = [i for i in ordered if i not in SENSITIVE_ITEMS]
+        if withheld and obs.sensitive_consent is None:
+            choices.append("sensitive_questions")
+            why = (f"{why} {_names(withheld)} would need a question about sex: "
+                   f"asking her permission first, not the question.").strip()
+    if obs.female_clinician is None:
+        choices.append("female_clinician")
     dates = [("date", who) for who in obs.undated_reports[:1]]
     goal = [("item", i) for i in ordered if i in GOAL][:MAX_QUESTIONS - len(dates)]
     queue = (goal + dates + [("item", i) for i in ordered
@@ -201,12 +246,14 @@ def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
                     else DATE_QUESTION[lang].format(who=x) for kind, x in queue)
     return Decision(Action.ASK_NOW, rule, why, prompts=prompts,
                     questions=tuple(x for kind, x in queue if kind == "item"),
-                    dates_for=tuple(x for kind, x in queue if kind == "date"))
+                    dates_for=tuple(x for kind, x in queue if kind == "date"),
+                    choices=tuple(choices), language=lang)
 
 
 # --- the policy --------------------------------------------------------------
 
 def decide(obs: Observation) -> Decision:
+    lang = language(obs)
     D, today = obs.appointment, obs.today
     missing = gap(obs)
     if D is None or D <= today:
@@ -220,16 +267,17 @@ def decide(obs: Observation) -> Decision:
                         f"has {reported} of 6 NG73 1.3.1 items reported, {denied} "
                         f"denied, {silent} not mentioned.{still} A brief from an "
                         f"incomplete record is better than arriving with nothing.",
-                        offer_brief=True)
+                        offer_brief=True, language=lang)
     days = (D - today).days
     if not missing:
         return Decision(Action.BRIEF, "brief.goal_met",
                         f"Every NG73 item is reported or denied, {days} days "
-                        f"before the appointment on {D}.")
+                        f"before the appointment on {D}.", language=lang)
     if days <= BRIEF_LEAD_DAYS:
         return Decision(Action.BRIEF, "brief.deadline",
                         f"The appointment is on {D}, {days} day(s) away. The "
-                        f"brief goes now; still not mentioned: {_names(missing)}.")
+                        f"brief goes now; still not mentioned: {_names(missing)}.",
+                        language=lang)
 
     c = cycle(obs)
     in_period = c is not None and c.day <= PERIOD_DAYS
@@ -256,7 +304,8 @@ def decide(obs: Observation) -> Decision:
                         f"expected {c.next_start}, before the appointment on {D}, "
                         f"so asking then gives strictly better evidence.",
                         until=c.next_start, held=held,
-                        held_prompts=tuple(QUESTIONS[i][language(obs)] for i in held))
+                        held_prompts=tuple(QUESTIONS[i][language(obs)] for i in held),
+                        language=language(obs))
     return _ask(obs, "wait.refused", missing,
                 f"Still not mentioned: {_names(missing)}, best reported during "
                 f"a period. Her next period is expected {c.next_start}, which is "
@@ -280,6 +329,8 @@ def observe(conn: sqlite3.Connection, today: date,
         record=store.brief(conn),
         last_input=last_input,
         undated_reports=tuple(store.undated_reports(conn)),
+        sensitive_consent=store.consent(conn, store.SENSITIVE),
+        female_clinician=store.requests_female_clinician(conn),
     )
 
 
@@ -287,6 +338,7 @@ def show(decision: Decision) -> str:
     head = decision.action.value + (f"({decision.until})" if decision.until else "")
     lines = [f"{head}   rule: {decision.rule}", f"  why: {decision.rationale}"]
     lines += [f"  ask: {prompt}" for prompt in decision.prompts]
+    lines += [f"  choice: {c}" for c in decision.choices]
     if decision.offer_brief:
         lines.append("  offer: the brief as it stands, to take to the appointment")
     return "\n".join(lines)

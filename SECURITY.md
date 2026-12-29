@@ -219,7 +219,8 @@ pipeline itself is `run_pipeline.pipeline()`. Controls:
 - `POST /narrative` is rate-limited per client (`AMANAH_RATE_LIMIT`,
   default 10 per 60 s); every attempt counts, valid or not. 429 carries
   `Retry-After`.
-- A body over 64 KB is refused unread (413). The narrative is capped at
+- A body over 64 KB is refused (413) and never parsed; up to 1 MiB of it
+  is read and dropped so the client sees the 413 rather than a reset. The narrative is capped at
   5,000 characters, and a blank or unknown field is refused (422).
   Validation errors name the field and the problem, never the submitted text.
 - CORS: an allowlist from `AMANAH_CORS_ORIGINS`; the server refuses to

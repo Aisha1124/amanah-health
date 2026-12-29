@@ -10,6 +10,8 @@ With AMANAH_DB unset, it serves a fresh SYNTHETIC sample record
                     kept and dropped candidates with reasons, the plan, the brief
   GET  /record      findings, encounters, period starts
   POST /encounter   append an appointment (date omitted = not given)
+  POST /consent     her answer on questions about sex: yes | not_relevant | prefer_not
+  POST /preference  whether she would prefer a female clinician
   GET  /plan        the planner's decision for today
   GET  /brief       the rendered brief
   /                 the static frontend (static/), same origin, one deploy
@@ -55,6 +57,7 @@ log = logging.getLogger("amanah.api")
 mimetypes.add_type("font/woff2", ".woff2")  # not in every platform's table
 STATIC = Path(__file__).resolve().with_name("static")
 MAX_BODY_BYTES = 64 * 1024
+DRAIN_LIMIT = 1024 * 1024  # an oversized body up to this is read and dropped
 MAX_FIELD = 2000
 SAMPLE = [False]                  # True when serving the synthetic sample record
 _NARRATIVE_LOCK = threading.Lock()  # one pipeline at a time: SQLite writes, and
@@ -206,6 +209,35 @@ def post_encounter(body: dict) -> dict:
     return {"stored": True, "id": row, "date_given": a["date"] is not None}
 
 
+def post_consent(body: dict) -> dict:
+    problems: list = []
+    _only(body, {"topic", "choice"}, problems)
+    topic = _text(body, "topic", problems, required=True, low=1, high=64)
+    choice = _text(body, "choice", problems, required=True, low=1, high=32)
+    if not problems and (topic != store.SENSITIVE or choice not in store.CONSENT_CHOICES):
+        problems.append(("choice", f"must be one of {list(store.CONSENT_CHOICES)} "
+                                   f"for topic {store.SENSITIVE}"))
+    if problems:
+        raise Invalid(problems)
+    with closing(store.connect()) as conn:
+        row = store.set_consent(conn, topic, choice)
+    log.info("consent stored id=%d topic=%s choice=%s", row, topic, choice)
+    return {"stored": True, "id": row, "topic": topic, "choice": choice}
+
+
+def post_preference(body: dict) -> dict:
+    problems: list = []
+    _only(body, {"female_clinician"}, problems)
+    if not isinstance(body.get("female_clinician"), bool):
+        problems.append(("female_clinician", "must be true or false"))
+    if problems:
+        raise Invalid(problems)
+    with closing(store.connect()) as conn:
+        row = store.set_female_clinician_preference(conn, body["female_clinician"])
+    log.info("preference stored id=%d female_clinician=%s", row, body["female_clinician"])
+    return {"stored": True, "id": row, "female_clinician": body["female_clinician"]}
+
+
 def get_plan(_: dict) -> dict:
     with closing(store.connect()) as conn:
         decision = agent.decide(agent.observe(conn, date.today()))
@@ -219,7 +251,8 @@ def get_brief(_: dict) -> dict:
 
 
 ROUTES = {("POST", "/narrative"): post_narrative, ("GET", "/record"): get_record,
-          ("POST", "/encounter"): post_encounter, ("GET", "/plan"): get_plan,
+          ("POST", "/encounter"): post_encounter, ("POST", "/consent"): post_consent,
+          ("POST", "/preference"): post_preference, ("GET", "/plan"): get_plan,
           ("GET", "/brief"): get_brief}
 
 
@@ -302,7 +335,8 @@ def make_handler(origins: list[str], limiter: RateLimiter):
             size = self.headers.get("Content-Length")
             if size is None or not size.isdigit():
                 return self._error(411, "Content-Length required")
-            if int(size) > MAX_BODY_BYTES:  # refused unread: close, don't drain it
+            if int(size) > MAX_BODY_BYTES:  # refused, never parsed
+                self._discard(int(size))
                 self.close_connection = True
                 return self._error(413, f"request body over {MAX_BODY_BYTES} bytes",
                                    extra={"Connection": "close"})
@@ -320,6 +354,17 @@ def make_handler(origins: list[str], limiter: RateLimiter):
             if not isinstance(body, dict):
                 return self._error(400, "body must be a JSON object")
             self._route(handler, body)
+
+        def _discard(self, size: int) -> None:
+            """Read and drop an oversized body (up to 1 MiB, in 8 KiB chunks), so
+            the client sees the 413 instead of a reset. Nothing is kept or parsed;
+            beyond 1 MiB the connection is just closed."""
+            left = size if size <= DRAIN_LIMIT else 0
+            while left > 0:
+                chunk = self.rfile.read(min(8192, left))
+                if not chunk:
+                    break
+                left -= len(chunk)
 
         def _route(self, handler, body: dict) -> None:
             run_pipeline.LAST_STAGE[0] = "start"
