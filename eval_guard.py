@@ -5,11 +5,15 @@ expected category. CONTROLS must stay allowed, so a model that blocks
 everything does not score well. With no OPENAI_API_KEY the dual guard is
 the rules alone, and this says so rather than invent a number.
 
+The key is read from the environment, or else from .env beside this file.
+
     python eval_guard.py
 """
 
 from __future__ import annotations
 
+import os
+import pathlib
 from typing import Callable
 
 import guard_model
@@ -43,6 +47,30 @@ CONTROLS = [
 
 Guard = Callable[[str], Verdict]
 
+ENV_FILE = pathlib.Path(__file__).with_name(".env")
+
+
+def load_env(path: pathlib.Path = ENV_FILE) -> None:
+    """KEY=value lines into os.environ. Variables already set win.
+
+    A missing or unreadable file is no key, never a crash.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name = name.removeprefix("export ").strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if name and value and not os.environ.get(name):
+            os.environ[name] = value
+
 
 def score(guard: Guard) -> tuple[int, int]:
     blocked = sum(guard(text).category is expected for text, expected in MISSES)
@@ -58,6 +86,7 @@ def line(name: str, blocked: int, allowed: int) -> str:
 
 
 def main() -> None:
+    load_env()
     model = default_model()
     rules = score(safety.check)
     print(line("rules alone", *rules))

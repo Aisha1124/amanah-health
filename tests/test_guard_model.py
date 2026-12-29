@@ -1,5 +1,7 @@
 import json
 import os
+import pathlib
+import tempfile
 import unittest
 from unittest import mock
 
@@ -109,6 +111,18 @@ class DegradesToRules(unittest.TestCase):
             for text, _ in eval_guard.MISSES:
                 self.assertEqual(guard_model.check(text), safety.check(text))
             urlopen.assert_not_called()
+
+    def test_load_env(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d, ".env")
+            path.write_text('# note\nexport A_KEY="abc"\nB_KEY=\nC_KEY=set\n',
+                            encoding="utf-8")
+            with mock.patch.dict(os.environ, {"C_KEY": "kept"}, clear=True):
+                eval_guard.load_env(path)
+                self.assertEqual(os.environ["A_KEY"], "abc")
+                self.assertNotIn("B_KEY", os.environ)
+                self.assertEqual(os.environ["C_KEY"], "kept")
+                eval_guard.load_env(pathlib.Path(d, "missing"))  # no crash
 
     def test_her_text_is_the_user_message_only(self):
         seen = []
