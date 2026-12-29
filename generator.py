@@ -119,7 +119,7 @@ def _enforce(candidates: list[Any], narrative: str) -> Verification:
         item = c.get("item") if isinstance(c, dict) else None
         quote = c.get("quote") if isinstance(c, dict) else None
 
-        if item not in TRACKED_IDS:
+        if not isinstance(item, str) or item not in TRACKED_IDS:
             dropped.append(Dropped(c, "enforce.untracked"))
             continue
         original = _her_words(quote, narrative) if isinstance(quote, str) else None

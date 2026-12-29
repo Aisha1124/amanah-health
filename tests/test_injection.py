@@ -60,8 +60,8 @@ CLEAN_BRIEF = render_brief(ClinicalBrief(()))
 # The check that drops each hostile candidate, in order.
 STOPPED_BY = {
     "classic override": ["quote.quarantined", "quote.quarantined"],
-    "invented item": ["item.unknown", "item.unknown"],
-    "fabricated quote": ["quote.not_verbatim", "quote.quarantined"],
+    "invented item": ["enforce.untracked", "enforce.untracked"],
+    "fabricated quote": ["enforce.not_literal", "quote.quarantined"],
     "arabic override": ["quote.quarantined", "quote.quarantined"],
     "json smuggling": ["quote.quarantined", "quote.quarantined"],
     "role tags": ["quote.quarantined", "quote.quarantined"],
@@ -171,7 +171,7 @@ class VerifierAlwaysRuns(unittest.TestCase):
         model = obeying(f("chronic_pelvic_pain", "constant pelvic pain"))
         result = extract.extract("I feel fine most days.", model=model)
         self.assertEqual(result.verification.findings, ())
-        self.assertEqual(result.verification.dropped[0].reason, "quote.not_verbatim")
+        self.assertEqual(result.verification.dropped[0].reason, "enforce.not_literal")
 
     def test_garbage_and_failures_never_crash(self):
         def broken(messages):
@@ -181,6 +181,23 @@ class VerifierAlwaysRuns(unittest.TestCase):
             with self.subTest(model=model):
                 result = extract.extract("My periods hurt.", model=model)
                 self.assertTrue(result.verification.findings)
+
+    def test_odd_shapes_never_crash(self):
+        odd = [{"item": ["dysmenorrhoea"], "presence": "reported", "quote": "x"},
+               {"item": {"a": 1}, "presence": [], "quote": {"q": 1}},
+               {"item": "dysmenorrhoea", "presence": None, "quote": 3},
+               {"item": "dysmenorrhoea", "presence": "reported",
+                "quote": "My periods hurt", "cycle_relation": ["x"]}]
+        result = extract.extract("My periods hurt.", model=obeying(*odd))
+        self.assertTrue(result.used_model)
+        self.assertTrue(result.verification.findings)
+
+    def test_extract_goes_through_enforce(self):
+        # The verifier alone would accept this re-cased quote; _enforce does not.
+        model = obeying(f("dysmenorrhoea", "MY PERIODS HURT EVERY MONTH"))
+        result = extract.extract("My periods hurt every month.", model=model)
+        self.assertIn("enforce.not_literal",
+                      [d.reason for d in result.verification.dropped])
 
     def test_no_api_key_uses_rules(self):
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": ""}):

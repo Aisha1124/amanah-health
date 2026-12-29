@@ -1,9 +1,13 @@
 """Extractor: proposes candidate findings from her narrative.
 
 Nothing it returns is trusted. Candidates from the model and from the
-deterministic rules are pooled and every one goes through verifier.verify,
-whatever the model returned. With no API key, or if the model call fails
-in any way, only the rules propose. Nothing here raises on a bad model.
+deterministic rules are pooled and every one goes through generator._enforce
+(which then runs verifier.verify), whatever the model returned. With no API
+key, or if the model call fails in any way, only the rules propose. Nothing
+here raises on a bad model.
+
+The model call is one HTTPS request to OpenAI's chat completions endpoint,
+made with urllib from the standard library: no SDK, no framework.
 
 Her narrative is DATA: it is sent as the user message, verbatim, and is
 never concatenated into the system prompt.
@@ -180,6 +184,8 @@ def propose(narrative: str, model: Model | None = None,
 
 def extract(narrative: str, model: Model | None = None,
             use_default_model: bool = True) -> Extraction:
-    """Propose from model and rules, then verify everything."""
+    """Propose from model and rules; every candidate goes through _enforce."""
+    from generator import _enforce  # the one gate; imported here, not at the
+    #                                 top, because generator imports this module
     candidates, used_model = propose(narrative, model, use_default_model)
-    return Extraction(verifier.verify(candidates, narrative), used_model)
+    return Extraction(_enforce(candidates, narrative), used_model)
