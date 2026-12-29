@@ -408,6 +408,18 @@ class UrinaryCue(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertFalse(self.urinary(text))
 
+    def test_peel_peer_peek_are_not_urinary(self):
+        for text in ("My period pain makes me peel off the sofa",
+                     "My peers say periods hurt", "I peek at my period tracker"):
+            with self.subTest(text=text):
+                self.assertFalse(self.urinary(text))
+
+    def test_pee_and_its_forms_are(self):
+        for text in ("It hurts to pee during my period",
+                     "Peeing hurts around my period", "She pees blood on her period"):
+            with self.subTest(text=text):
+                self.assertTrue(self.urinary(text))
+
     def test_wee_and_its_forms_are(self):
         for text in ("It hurts to wee during my period",
                      "Weeing hurts around my period", "She wees blood on her period"):
