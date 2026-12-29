@@ -183,6 +183,11 @@ _LETTERS = str.maketrans({
 })
 
 
+def language(text: str) -> str:
+    """"ar" if she wrote any Arabic, else "en". Picks the reply language."""
+    return "ar" if _ARABIC.search(text) else "en"
+
+
 def normalise_mapped(text: str) -> tuple[str, list[int]]:
     """Normalised text plus, for each of its characters, the index in `text`."""
     chars: list[str] = []
@@ -293,7 +298,7 @@ def check(text: str) -> Verdict:
     clinician said. Allowed text carries a Report when it is one.
     """
     norm = normalise(text)
-    lang = "ar" if _ARABIC.search(text) else "en"
+    lang = language(text)
     for category in ORDER:
         for rule in RULES[category]:
             hit = rule.match(norm)
