@@ -201,7 +201,7 @@ CUES: dict[TrackedItem, re.Pattern[str]] = {
                          r"(براز|امساك|اسهال|انتفاخ|الحمام|تبرز|التبرز)"),
     # "pee" and "wee" as words and their real forms only: pee\w* also matched
     # "peel", "peer", "peek"; wee\w* matched "week".
-    I.CYCLICAL_URINARY: _cues(r"\b(pee|pees|peeing|wee|wees|weeing|urin\w*|"
+    I.CYCLICAL_URINARY: _cues(r"\b(pee|pees|peed|peeing|wee|wees|weeing|urin\w*|"
                               r"bladder|blood in)\b",
                               r"(بول|البول|تبول|التبول|المثانه)"),
     I.INFERTILITY: _cues(r"\b(pregnan\w*|conceiv\w*|ttc|ivf|fertil\w*|baby|babies)\b",

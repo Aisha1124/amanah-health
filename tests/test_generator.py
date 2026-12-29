@@ -416,7 +416,8 @@ class UrinaryCue(unittest.TestCase):
 
     def test_pee_and_its_forms_are(self):
         for text in ("It hurts to pee during my period",
-                     "Peeing hurts around my period", "She pees blood on her period"):
+                     "Peeing hurts around my period", "She pees blood on her period",
+                     "I peed blood during my period"):
             with self.subTest(text=text):
                 self.assertTrue(self.urinary(text))
 
