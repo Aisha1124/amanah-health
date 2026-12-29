@@ -4,7 +4,9 @@ Re-read this file at the start of every session.
 
 1. Model proposes, deterministic code disposes. A finding is DROPPED
    unless its quote appears verbatim in her source text.
-2. Guards and verifier contain NO language model calls.
+2. safety.py and verifier.py contain NO language model calls. A model
+   may only ADD a block, never remove one. A model block is kept only
+   if it quotes her own words.
 3. The record is append-only. Never UPDATE, never DELETE.
 4. Silence is not denial. An explicit denial IS stored as a denial.
 5. Never emit anything that diagnoses, stages, scores risk, or advises
