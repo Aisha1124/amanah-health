@@ -199,6 +199,17 @@ def dismissal_summary(conn: sqlite3.Connection) -> str:
     encs = encounters(conn)
     if not encs:
         return "No appointments recorded."
+    last = encs[-1]
+    last_on = date.fromisoformat(last.date).strftime("%d %b %Y")
+    return (f"{dismissal_counts(conn)} "
+            f"Last ({last_on}, {last.clinician}): “{last.outcome}”.")
+
+
+def dismissal_counts(conn: sqlite3.Connection) -> str:
+    """The counts alone: no clinician's words, so it is all our own language."""
+    encs = encounters(conn)
+    if not encs:
+        return "No appointments recorded."
     n = len(encs)
     since = date.fromisoformat(encs[0].date).strftime("%b %Y")
     parts = []
@@ -210,17 +221,11 @@ def dismissal_summary(conn: sqlite3.Connection) -> str:
         if unknown:
             text += f" ({unknown} not recorded)"
         parts.append(text)
-    last = encs[-1]
-    last_on = date.fromisoformat(last.date).strftime("%d %b %Y")
     raised = sum(1 for e in encs if e.raised.strip())
     plural = "s" if n != 1 else ""
     lead = (f"Raised at {n} appointment{plural} since {since}" if raised == n
             else f"{n} appointment{plural} since {since}, raised at {raised}")
-    return (
-        f"{lead}; "
-        f"{', '.join(parts)}. "
-        f"Last ({last_on}, {last.clinician}): “{last.outcome}”."
-    )
+    return f"{lead}; {', '.join(parts)}."
 
 
 # --- cycles and preferences ------------------------------------------------

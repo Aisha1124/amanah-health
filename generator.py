@@ -26,11 +26,13 @@ from dataclasses import dataclass
 from typing import Any
 
 import extract
+import safety
 import store
 import verifier
-from brief import ng73_count, render_brief
+from brief import (BriefRefused, compose, count_section, findings_section,
+                   history_section)
 from extract import Model
-from schema import NICE, ClinicalBrief, TrackedItem
+from schema import ClinicalBrief, Section, Segment, TrackedItem
 from verifier import Dropped, Verification
 
 TRACKED_IDS = frozenset(item.value for item in TrackedItem)
@@ -78,18 +80,14 @@ def generate(narrative: str, model: Model | None = None,
 
 
 def render(brief: ClinicalBrief, conn: sqlite3.Connection | None = None) -> str:
-    """Her quotes with cyclicity, the NG73 count, then appointment history."""
-    reported, denied, silent = ng73_count(brief)
-    total = reported + denied + silent
-    history = store.dismissal_summary(conn) if conn else "No appointments recorded."
-    return "\n".join([
-        render_brief(brief),
-        "",
-        f"{NICE} items: {reported} of {total} reported, {denied} denied, "
-        f"{silent} not mentioned. A count of what she said, not an assessment.",
-        "",
-        f"Appointment history: {history}",
-    ])
+    """Her quotes with cyclicity, the NG73 count, then appointment history.
+
+    Raises BriefRefused if the brief's own language makes a claim.
+    """
+    counts = store.dismissal_counts(conn) if conn else "No appointments recorded."
+    encounters = store.encounters(conn) if conn else []
+    return compose([findings_section(brief), count_section(brief),
+                    history_section(counts, encounters)])
 
 
 if __name__ == "__main__":
@@ -127,5 +125,14 @@ if __name__ == "__main__":
         store.add_encounter(conn, "2026-11-12", "GP (Dr C)", "pain every month",
                             "come back if it gets worse", imaging=False,
                             referred=False)
+        told = safety.check("The GP said it might be stage 4").report
+        store.add_clinician_report(conn, "2026-03-12", told)
         print(render(result.brief, conn))
         conn.close()
+
+    print("\nA brief where the system itself writes a claim:")
+    try:
+        compose([findings_section(result.brief),
+                 Section("summary", ((Segment("Likely endometriosis"),),))])
+    except BriefRefused as refused:
+        print(f"  REFUSED {refused}")

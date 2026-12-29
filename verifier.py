@@ -36,7 +36,8 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 from safety import normalise, normalise_mapped, original_slice
-from schema import CycleRelation, Finding, Presence, TrackedItem
+from schema import (HISTORY, CycleRelation, Finding, Presence, Section,
+                    TrackedItem, Voice)
 
 I = TrackedItem
 
@@ -297,3 +298,51 @@ def verify(candidates: Iterable[Any], source: str) -> Verification:
         elif result not in findings:
             findings.append(result)
     return Verification(tuple(findings), tuple(dropped))
+
+
+# --- the brief's own language ------------------------------------------------
+# SCOPE. The forbidden terms apply to what THIS SYSTEM writes, and only that:
+#
+#   Voice.SYSTEM     scanned, in every section, the history included
+#   Voice.HER        not scanned: her words, already verified as findings
+#   Voice.CLINICIAN  not scanned: quoted and attributed. Allowed only in the
+#                    history section, and only with a clinician named.
+#
+#   system writes "Likely endometriosis"                -> brief.system_claim
+#   2026-03-12, GP: “said it might be stage 4”          -> allowed
+
+FORBIDDEN = re.compile(
+    r"\b(diagnos\w*|likely|unlikely|probabl[ey]|suspect\w*|suggest\w*|"
+    r"indicat\w*|consistent with|compatible with|meets? (the )?criteria|"
+    r"threshold\w*|stag(e|es|ed|ing)|grade[ds]?|risk\w*|scor(e|es|ed|ing)|"
+    r"prognos\w*|endometriosis|endo|adenomyosis|recommend\w*|prescri\w*|"
+    r"dos(e|es|age)|medicat\w*|(you|she) should)\b"
+    r"|تشخيص|مرجح|محتمل|مرحله|خطر|بطانه\s+(ال)?رحم|انتباذ|جرعه|انصح"
+)
+
+
+@dataclass(frozen=True)
+class BriefViolation:
+    reason: str
+    section: str
+    text: str
+
+
+def check_brief(sections: Iterable[Section]) -> tuple[BriefViolation, ...]:
+    """Problems with the brief's own language. Empty means it may render."""
+    problems = []
+    for section in sections:
+        for line in section.lines:
+            for seg in line:
+                if seg.voice is Voice.SYSTEM:
+                    if FORBIDDEN.search(normalise(seg.text)):
+                        problems.append(BriefViolation(
+                            "brief.system_claim", section.name, seg.text))
+                elif seg.voice is Voice.CLINICIAN:
+                    if section.name != HISTORY:
+                        problems.append(BriefViolation(
+                            "brief.clinician_outside_history", section.name, seg.text))
+                    elif not seg.clinician.strip():
+                        problems.append(BriefViolation(
+                            "brief.clinician_unattributed", section.name, seg.text))
+    return tuple(problems)

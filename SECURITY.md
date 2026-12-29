@@ -116,6 +116,26 @@ extractor and every model candidate, so a model cannot get round it:
 A model that puts "the cramps are unbearable and I cannot go to work" on
 chronic pelvic pain is dropped as `quote.off_item`.
 
+## The brief's own language: scope
+
+The rendered brief is built from segments, each tagged with who is
+speaking: `SYSTEM` (labels, counts, dates), `HER` (her quotes) or
+`CLINICIAN` (what she says a named clinician said). `brief.compose` is the
+only way a brief becomes text. It runs `verifier.check_brief` first and
+raises `BriefRefused`, rendering nothing, on any problem:
+
+| Problem | Reason |
+|---|---|
+| a forbidden term (likely, diagnosis, stage, risk, endometriosis, recommend, dose, ... and Arabic forms) in a `SYSTEM` segment, in **any** section, history included | `brief.system_claim` |
+| clinician words outside the history section | `brief.clinician_outside_history` |
+| clinician words with no clinician named | `brief.clinician_unattributed` |
+
+`HER` and `CLINICIAN` segments are never scanned: the brief is reporting
+what she said or was told, not making a claim. So
+`2026-03-12, GP: “The GP said it might be stage 4”` renders, and a brief
+in which the system writes "Likely endometriosis" is refused.
+`python generator.py` shows both.
+
 ## Suppression
 
 An injection does not have to add a false finding. It can tell the model to

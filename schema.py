@@ -129,6 +129,33 @@ class ClinicalBrief:
         return Presence.NOT_MENTIONED
 
 
+# --- the rendered brief: every piece of text says who is speaking ------------
+
+HISTORY = "history"
+
+
+class Voice(str, Enum):
+    SYSTEM = "system"        # words this system writes: labels, counts, dates
+    HER = "her"              # her own words, quoted
+    CLINICIAN = "clinician"  # what she says a named clinician said, quoted
+
+
+@dataclass(frozen=True)
+class Segment:
+    text: str
+    voice: Voice = Voice.SYSTEM
+    clinician: str = ""  # who said it; required for Voice.CLINICIAN
+
+
+Line = tuple[Segment, ...]
+
+
+@dataclass(frozen=True)
+class Section:
+    name: str
+    lines: tuple[Line, ...]
+
+
 if __name__ == "__main__":
     for n, item in enumerate(TrackedItem, start=1):
         print(f"{n:2}. [{item.source}] {item.label}")

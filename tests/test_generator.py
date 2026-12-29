@@ -243,9 +243,12 @@ class Render(unittest.TestCase):
                                 "told period pain is normal", examined=False,
                                 imaging=False, referred=False)
             text = generator.render(self.brief, conn)
-            history = store.dismissal_summary(conn)
+            counts = store.dismissal_counts(conn)
             conn.close()
-        self.assertTrue(text.endswith(f"Appointment history: {history}"))
+        self.assertTrue(text.endswith(
+            f"Appointment history: {counts}\n"
+            "  2026-03-02, she raised “painful periods”; "
+            "GP (Dr A): “told period pain is normal”"))
 
     def test_no_history_says_so(self):
         self.assertTrue(generator.render(ClinicalBrief(())).endswith(
