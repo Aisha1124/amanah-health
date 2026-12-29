@@ -188,6 +188,22 @@ def language(text: str) -> str:
     return "ar" if _ARABIC.search(text) else "en"
 
 
+_BLANK_LINE_SPACES = re.compile(r"\n[ \t]+(?=\n)")
+_SINGLE_BREAK = re.compile(r"(?<!\n)[ \t]*\n[ \t]*(?!\n)")
+
+
+def unwrap(text: str) -> str:
+    """A single line break is a space; only a blank line ends a paragraph.
+
+    Phones wrap mid-sentence, so "My periods hurt⏎every month" is one
+    sentence. A blank line, or real sentence punctuation, still ends one.
+    Idempotent: unwrap(unwrap(t)) == unwrap(t).
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = _BLANK_LINE_SPACES.sub("\n", text)   # "\n  \n" is still a blank line
+    return _SINGLE_BREAK.sub(" ", text)
+
+
 _LATIN = re.compile(r"[A-Za-z]")
 
 

@@ -5,6 +5,7 @@
     python run_pipeline.py "My periods stop me going to work every month."
     python run_pipeline.py --no-model "My periods stop me going to work."
     echo "My periods hurt." | python run_pipeline.py --appointment 2027-02-01
+    python run_pipeline.py --brief-only        # the brief from the record as it is
 
 The key is read from the environment, or else from .env (as eval_guard.py
 does). With no key, or with --no-model, the guard and the extractor run on
@@ -19,13 +20,20 @@ Urgent symptoms, two cases (rationale in SECURITY.md):
   a MODEL-ONLY urgent (model.urgent) shows the urgent message first, then
       recording continues. A model judgement may warn; it must never
       destroy information she gave.
+
+Bad input never crashes. A narrative over MAX_CHARS is cut at a sentence
+end and the cut is announced, with how much was left out. Any unexpected
+error is reported with the stage it happened in, not a traceback
+(--debug shows the traceback).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sqlite3
 import sys
+import traceback
 from datetime import date
 from typing import Callable
 
@@ -42,16 +50,46 @@ from safety import Category
 
 Out = Callable[[str], None]
 
+# Longer narratives are cut, never silently. A few paragraphs fit easily;
+# the cap keeps one message from turning into hundreds of guard calls.
+MAX_CHARS = 5_000
+_ENDS = ".?!؟\n"
+
+LAST_STAGE = ["start"]  # the stage running now, for the error message
 
 def stage(out: Out, n: int, name: str) -> None:
+    LAST_STAGE[0] = name
     out("")
     out(f"== {n}. {name} " + "=" * (60 - len(name)))
+
+
+def cap(narrative: str, limit: int = MAX_CHARS) -> tuple[str, str | None]:
+    """The part processed, and a notice if anything was left out.
+
+    Cut at the last sentence end within the limit, else the last space,
+    so no sentence of hers is ever stored half-finished.
+    """
+    if len(narrative) <= limit:
+        return narrative, None
+    head = narrative[:limit]
+    at = max(head.rfind(c) for c in _ENDS)
+    if at < limit // 2:
+        at = head.rfind(" ")
+    kept = head[:at + 1].rstrip() if at > 0 else head
+    left = len(narrative) - len(kept)
+    return kept, (f"Your message is {len(narrative):,} characters; the limit is "
+                  f"{limit:,}. Only the first {len(kept):,} characters were "
+                  f"processed. The other {left:,} were NOT recorded: please send "
+                  f"them as a separate message.")
 
 
 def run(narrative: str, conn: sqlite3.Connection, today: date,
         appointment: date | None = None, model: extract.Model | None = None,
         use_default_model: bool = True, out: Out = print) -> int:
     """The whole pipeline. Returns an exit code: 0 brief, 2 rule-urgent stop."""
+    narrative, notice = cap(safety.unwrap(narrative))
+    if notice:
+        out(f"NOTICE: {notice}")
     use_model = model or (extract.default_model() if use_default_model else None)
     if use_model:
         out(f"model: {extract.OPENAI_MODEL} (guard and extractor, alongside the rules)")
@@ -111,18 +149,28 @@ def run(narrative: str, conn: sqlite3.Connection, today: date,
         store.add_entry(conn, today, f)
     for r in reports:
         store.add_clinician_report(conn, None, r)  # date not given: never today
-    if appointment and appointment > today and \
-            store.next_appointment(conn, today) != appointment:
+    if appointment and appointment <= today:
+        out(f"  appointment {appointment} is not after today ({today}): not booked")
+    elif appointment and store.next_appointment(conn, today) != appointment:
         store.add_encounter(conn, appointment, safety.UNNAMED_CLINICIAN, "", "")
         out(f"  appointment booked for {appointment}")
     out(f"  {len(checked.findings)} findings and {len(reports)} clinician "
         f"reports appended (append-only record)")
 
-    stage(out, 5, "plan")
-    decision = agent.decide(agent.observe(conn, today, last_input=narrative))
+    brief_out(conn, today, narrative, out, first_stage=5)
+    if warned:
+        out("\n  Reminder: the urgent message above was shown first.")
+    return 0
+
+
+def brief_out(conn: sqlite3.Connection, today: date, last_input: str | None,
+              out: Out = print, first_stage: int = 1) -> int:
+    """Plan, verify and render from the record as it stands."""
+    stage(out, first_stage, "plan")
+    decision = agent.decide(agent.observe(conn, today, last_input=last_input))
     out("  " + agent.show(decision).replace("\n", "\n  "))
 
-    stage(out, 6, "verify")
+    stage(out, first_stage + 1, "verify")
     record = store.brief(conn)
     sections = [findings_section(record), count_section(record),
                 history_section(store.dismissal_counts(conn, today),
@@ -131,10 +179,11 @@ def run(narrative: str, conn: sqlite3.Connection, today: date,
     out(f"  brief's own language: {len(problems)} problems"
         + "".join(f"\n  {p.reason} in {p.section}: {p.text!r}" for p in problems))
 
-    stage(out, 7, "render")
+    stage(out, first_stage + 2, "render")
+    if not record.substantiated():
+        out("NOTE: the record is empty. Nothing she has said is recorded yet, "
+            "so every item shows as not mentioned.\n")
     out(generator.render(record, conn, as_of=today))
-    if warned:
-        out("\n  Reminder: the urgent message above was shown first.")
     return 0
 
 
@@ -144,7 +193,31 @@ def read_stdin() -> str:
     return sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
 
 
+def open_record(path: str | None, out: Out) -> sqlite3.Connection | None:
+    """The record, created if new. None, with a clear message, if it cannot be."""
+    path = path or os.environ.get("AMANAH_DB") or store.DEFAULT_DB
+    folder = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(folder):
+        out(f"error: the folder for the record does not exist: {folder}\n"
+            f"       Create it, or pass --db with a path in an existing folder.")
+        return None
+    is_new = not os.path.exists(path)
+    try:
+        conn = store.connect(path)
+    except sqlite3.Error as e:
+        out(f"error: cannot open the record at {path}: {e}")
+        return None
+    if is_new:
+        out(f"new record created at {os.path.abspath(path)}")
+    return conn
+
+
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:  # emoji or Arabic must never crash a console with another codepage
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("narrative", nargs="?",
                         help="her narrative; omit or '-' to read stdin")
@@ -155,17 +228,42 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", help="record path (default $AMANAH_DB or ./amanah.db)")
     parser.add_argument("--no-model", action="store_true",
                         help="force the rules-only path even if a key is set")
+    parser.add_argument("--brief-only", action="store_true",
+                        help="no new narrative: plan and render the record as it is")
+    parser.add_argument("--debug", action="store_true",
+                        help="show a traceback if something unexpected fails")
     args = parser.parse_args(argv)
-    narrative = (read_stdin() if args.narrative in (None, "-")
-                 else args.narrative).lstrip("﻿").strip()
-    if not narrative:
-        parser.error("no narrative given")
-    if not args.no_model:
+
+    if args.brief_only:
+        narrative = ""
+    else:
+        raw = (read_stdin() if args.narrative in (None, "-") else args.narrative)
+        # A single line break is a space: phones wrap mid-sentence.
+        narrative = safety.unwrap(raw.lstrip("﻿")).strip()
+        if not narrative:
+            parser.error("the narrative is empty. Pass it in quotes, e.g. "
+                         "python run_pipeline.py \"My periods hurt every month.\", "
+                         "or pipe it in. To see the brief without adding "
+                         "anything, use --brief-only.")
+    if not args.no_model and not args.brief_only:
         eval_guard.load_env()
-    conn = store.connect(args.db)
+
+    conn = open_record(args.db, print)
+    if conn is None:
+        return 1
+    LAST_STAGE[0] = "start"
     try:
+        if args.brief_only:
+            return brief_out(conn, args.today, None)
         return run(narrative, conn, args.today, args.appointment,
                    use_default_model=not args.no_model)
+    except Exception as e:
+        if args.debug:
+            raise
+        print(f"\nerror during the {LAST_STAGE[0]} stage: {type(e).__name__}: {e}\n"
+              f"       Stages after it did not run. Anything already stored stays "
+              f"stored (the record is append-only). Rerun with --debug for details.")
+        return 1
     finally:
         conn.close()
 

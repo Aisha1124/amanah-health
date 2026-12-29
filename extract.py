@@ -166,7 +166,11 @@ class Extraction:
 
 def propose(narrative: str, model: Model | None = None,
             use_default_model: bool = True) -> tuple[list[Any], bool]:
-    """Unverified candidates from model and rules, and whether the model ran."""
+    """Unverified candidates from model and rules, and whether the model ran.
+
+    A single line break in her narrative is a space (safety.unwrap).
+    """
+    narrative = safety.unwrap(narrative)
     if model is None and use_default_model:
         model = default_model()
     candidates: list[Any] = []
@@ -186,5 +190,6 @@ def extract(narrative: str, model: Model | None = None,
     """Propose from model and rules; every candidate goes through _enforce."""
     from generator import _enforce  # the one gate; imported here, not at the
     #                                 top, because generator imports this module
+    narrative = safety.unwrap(narrative)
     candidates, used_model = propose(narrative, model, use_default_model)
     return Extraction(_enforce(candidates, narrative), used_model)

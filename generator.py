@@ -163,6 +163,7 @@ class Generation:
 
 def generate(narrative: str, model: Model | None = None,
              use_default_model: bool = True) -> Generation:
+    narrative = safety.unwrap(narrative)  # a wrapped line is not a sentence end
     candidates, used_model = extract.propose(narrative, model, use_default_model)
     checked = _enforce(candidates, narrative)
     return Generation(ClinicalBrief(checked.findings), checked.dropped, used_model)

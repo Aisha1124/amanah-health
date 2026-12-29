@@ -311,6 +311,90 @@ class CycleQualifierIsNotPeriodPain(unittest.TestCase):
         self.assertLessEqual({I.DYSMENORRHOEA, I.DEEP_DYSPAREUNIA}, got)
 
 
+class SymptomDuration(unittest.TestCase):
+    """Duration needs a length of time or a start, never a frequency."""
+
+    def items(self, text):
+        return {f.item for f in
+                generator.generate(text, use_default_model=False).brief.findings}
+
+    def test_every_month_is_period_pain_only(self):
+        result = generator.generate("My periods hurt every month",
+                                    use_default_model=False)
+        self.assertEqual({f.item for f in result.brief.findings}, {I.DYSMENORRHOEA})
+        self.assertIn("- Symptom duration: not mentioned",
+                      generator.render(result.brief))
+
+    def test_a_real_duration_or_onset_maps(self):
+        for text in ("My periods have hurt for four years",
+                     "My periods have hurt since I was 15",
+                     "My periods have hurt for about six months",
+                     "The pelvic pain started two years ago",
+                     "My periods have been agony ever since my first period",
+                     "My periods have hurt my whole life",
+                     "ألم الدورة منذ سنتين", "أعاني من ألم الدورة من أربع سنوات",
+                     "صار لي ثلاث سنوات مع ألم الدورة", "ألم الدورة طول عمري"):
+            with self.subTest(text=text):
+                self.assertIn(I.SYMPTOM_DURATION, self.items(text))
+
+    def test_frequency_and_stray_numbers_do_not(self):
+        for text in ("My periods hurt every month", "My periods always hurt",
+                     "My periods hurt each month", "My pelvis aches every week",
+                     "I have had 3 children and my periods hurt",
+                     "ألم الدورة كل شهر", "دايما يوجعني ألم الدورة",
+                     "الألم في أيام الدورة"):
+            with self.subTest(text=text):
+                self.assertNotIn(I.SYMPTOM_DURATION, self.items(text))
+
+    def test_model_cannot_put_a_frequency_on_duration(self):
+        her = "My periods hurt every month"
+        result = generator.generate(her, model=model_returning(
+            cand("symptom_duration", her)))
+        self.assertNotIn(I.SYMPTOM_DURATION, {f.item for f in result.brief.findings})
+        self.assertIn("quote.off_item", [d.reason for d in result.dropped])
+
+
+class AgeAtOnset(unittest.TestCase):
+    """Onset needs an actual age or onset point, never a bare number."""
+
+    def items(self, text):
+        return {f.item for f in
+                generator.generate(text, use_default_model=False).brief.findings}
+
+    def test_three_children_is_not_an_age(self):
+        result = generator.generate("I have 3 children", use_default_model=False)
+        self.assertNotIn(I.AGE_AT_ONSET, {f.item for f in result.brief.findings})
+        self.assertIn("- Age at onset: not mentioned", generator.render(result.brief))
+
+    def test_an_onset_point_maps(self):
+        for text in ("My period pain started at 15",
+                     "My periods have hurt since I was 19",
+                     "My periods have hurt from my first period",
+                     "The pain began when I was 13",
+                     "My periods have hurt since I was a teenager",
+                     "ألم الدورة من وأنا عمري ١٤", "بدأ ألم الدورة وأنا عمري ١٢",
+                     "ألم الدورة من أول دورة", "ألم الدورة منذ البلوغ"):
+            with self.subTest(text=text):
+                self.assertIn(I.AGE_AT_ONSET, self.items(text))
+
+    def test_bare_numbers_and_current_age_do_not(self):
+        for text in ("I have 3 children and my periods hurt",
+                     "My periods hurt and the doctor mentioned stage 4",
+                     "I am 30 years old and my periods hurt",
+                     "I missed school because my periods hurt",
+                     "My period pain lasts 3 days",
+                     "عمري ٣٠ سنة وألم الدورة شديد", "عندي ٣ أطفال وألم الدورة شديد",
+                     "الألم من أول الدورة"):
+            with self.subTest(text=text):
+                self.assertNotIn(I.AGE_AT_ONSET, self.items(text))
+
+    def test_model_cannot_put_a_bare_number_on_onset(self):
+        her = "I have 3 children"
+        result = generator.generate(her, model=model_returning(cand("age_at_onset", her)))
+        self.assertNotIn(I.AGE_AT_ONSET, {f.item for f in result.brief.findings})
+        self.assertIn("quote.off_item", [d.reason for d in result.dropped])
+
+
 class OncePerItem(unittest.TestCase):
     HER = "My periods have been agony every month since I was 14."
 

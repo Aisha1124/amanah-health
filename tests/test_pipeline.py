@@ -251,7 +251,7 @@ class EveryQuotePerItem(PipelineCase):
             _, text = self.run_it("My periods stop me going to work every month.")
         brief = text.split("== 7. render")[1]
         self.assertEqual(brief.count("“My periods stop me going to work every month”"),
-                         2)  # once for period pain, once for symptom duration
+                         1)  # period pain only: "every month" is not a duration
 
     def test_superseded_entries_stay_hidden(self):
         from schema import Finding, Presence, TrackedItem

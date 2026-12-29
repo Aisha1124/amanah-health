@@ -136,6 +136,60 @@ def _cues(*words: str) -> re.Pattern[str]:
 _PAIN_EN = r"\b(pain\w*|hurt\w*|aches?|aching|achy|cramp\w*|sore|agony|stabbing|throbbing)\b"
 _PAIN_AR = r"(\bالم\b|\bبالم\b|الالم|\bالام\b|وجع|يوجع|توجع|اوجاع|تالم|مغص)"
 
+# Symptom duration needs an actual length of time or a starting point: "for
+# four years", "since I was 15", "two years ago". A frequency such as "every
+# month" or "always" is cyclicity, not duration, and does not match.
+_NUM_EN = (r"(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|"
+           r"twelve|fifteen|twenty|a few|a couple of|couple of|several|many)")
+_UNIT_EN = r"(years?|yrs?|months?|weeks?|days?)"
+_DURATION_EN = (
+    rf"\bfor ((about|around|nearly|almost|over|more than|at least|roughly|like|"
+    rf"maybe|the (last|past)) )?({_NUM_EN} )?{_UNIT_EN}\b"
+    rf"|\b(over|in) the (last|past) ({_NUM_EN} )?{_UNIT_EN}\b"
+    rf"|\b{_NUM_EN} {_UNIT_EN} (ago|now)\b"
+    r"|\bsince (i was|age|the age of|my teens|school|i started|my first period|"
+    r"\d{4}|last (year|month|summer|winter|spring|autumn)|"
+    r"(i was )?(a teenager|a kid|a child|young))\b"
+    r"|\bever since\b|\bfor ages\b|\bfor as long as i can remember\b"
+    r"|\b(all|most of) my (adult )?life\b|\bmy whole life\b"
+)
+_UNIT_AR = r"(سنه|سنتين|سنوات|سنين|شهر|شهرين|اشهر|شهور|اسبوع|اسبوعين|اسابيع|يوم|يومين|ايام)"
+_DURATION_AR = (
+    rf"(منذ|قبل|صار\s*لي)\s+(\S+\s+)?{_UNIT_AR}"                 # منذ سنتين، قبل اربع سنوات
+    r"|من\s+(\S+\s+)?(سنه|سنتين|سنوات|سنين|شهرين|اشهر|شهور|اسبوعين|اسابيع)"  # من اربع سنوات
+    r"|من\s+زمان|منذ\s+زمن|منذ\s+فتره|من\s+فتره\s+طويله"
+    r"|من\s+وانا|منذ\s+كنت|من\s+(عمر|سن)\s+\S+|طول\s+عمري"
+    r"|(من|منذ)\s+اول\s+دوره"
+)
+
+# Age at onset needs an actual age or onset point: "started at 15", "since I
+# was 19", "from my first period". A bare number ("3 children", "stage 4"),
+# her current age ("I'm 30") or "school" on its own never matches.
+_AGE_EN = (r"(\d{1,2}|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+           r"seventeen|eighteen|nineteen|twenty)")
+_YOUNG_EN = (rf"({_AGE_EN}|a teenager|a teen|a kid|a child|a girl|young|little|"
+             r"in (high |secondary |primary )?school|at school)")
+_ONSET_EN = (
+    rf"\b(since|from|ever since) (i was|age|the age of) {_YOUNG_EN}\b"
+    rf"|\b(started|began|starts|start|begin|first (got|had|noticed|started|came)|"
+    rf"came on|kicked in)\b[^.?!؟]{{0,40}}?\b(at|aged?|around|about|when i was|"
+    rf"at the age of) {_YOUNG_EN}\b"
+    r"|\b(from|since|ever since|right from|with) (my|the) (very )?first (period|cycle)s?\b"
+    r"|\b(since|from|ever since|in|during) (my|puberty)( (early|late|mid) )? ?teens\b"
+    r"|\b(since|from|ever since|at) puberty\b"
+    r"|\bwhen my periods? (started|began|came)\b"
+)
+_ONSET_AR = (
+    r"(من|منذ)\s+وانا\b"                                     # من وانا عمري ١٤
+    r"|(منذ|من)\s+(ان\s+)?كنت\s+(في|ب|\d|صغيره|طفله|بنت|مراهقه|عمري)"
+    r"|(من|منذ)\s+(عمر|سن)\s+\S+"                            # من عمر ١٥
+    r"|(بدا|بدات|ابتدا|ابتدات|بدي|بديت)\S*\s+(\S+\s+){0,4}?"
+    r"(وانا|لما\s+كان\s+عمري|في\s+عمر|بعمر|عمري|في\s+سن|بسن)"
+    r"|(من|منذ|مع)\s+اول\s+(دوره|حيض)\b"                     # not "اول الدوره": within a cycle
+    r"|(من|منذ|مع)\s+(البلوغ|سن\s+البلوغ)"
+    r"|(لما|عندما|حين)\s+(بدات|جاتني|اجتني|نزلت)\s+(لي\s+)?(الدوره|الحيض|اول\s+دوره)"
+)
+
 CUES: dict[TrackedItem, re.Pattern[str]] = {
     I.CHRONIC_PELVIC_PAIN: _cues(_PAIN_EN, _PAIN_AR),
     I.DYSMENORRHOEA: _cues(r"\b(periods?|menstru\w*|time of the month)\b",
@@ -156,11 +210,8 @@ CUES: dict[TrackedItem, re.Pattern[str]] = {
                                 r"nurofen|painkillers?|tablets?|pills?|medic\w*|"
                                 r"meds)\b",
                                 r"(مسكن|مسكنات|بروفين|بنادول|حبوب|دواء|الدواء)"),
-    I.SYMPTOM_DURATION: _cues(r"\b(years?|months?|weeks?|since|ago|always|ever)\b|\d",
-                              r"(سنه|سنين|سنوات|شهر|اشهر|شهور|منذ|من زمان|دايما)"),
-    I.AGE_AT_ONSET: _cues(r"\b(age|aged|old|teens?|first period|since i was|"
-                          r"school)\b|\d",
-                          r"(عمري|سني|البلوغ|من وانا|اول دوره)"),
+    I.SYMPTOM_DURATION: re.compile(_DURATION_EN + "|" + _DURATION_AR),
+    I.AGE_AT_ONSET: re.compile(_ONSET_EN + "|" + _ONSET_AR),
     I.MOVEMENT_POSTURE_PAIN: _cues(r"\b(walk\w*|stand\w*|sit\w*|bend\w*|lift\w*|"
                                    r"mov\w*|exercis\w*|run\w*|lying|lie down)\b",
                                    r"(مشي|امشي|المشي|وقوف|الوقوف|جلوس|الجلوس|اجلس|"
