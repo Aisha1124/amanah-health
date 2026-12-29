@@ -6,6 +6,7 @@
     python run_pipeline.py --no-model "My periods stop me going to work."
     echo "My periods hurt." | python run_pipeline.py --appointment 2027-02-01
     python run_pipeline.py --brief-only        # the brief from the record as it is
+    python run_pipeline.py --cost "My periods hurt."   # tokens and USD for this run
 
 The key is read from the environment, or else from .env (as eval_guard.py
 does). With no key, or with --no-model, the guard and the extractor run on
@@ -56,6 +57,37 @@ MAX_CHARS = 5_000
 _ENDS = ".?!؟\n"
 
 LAST_STAGE = ["start"]  # the stage running now, for the error message
+
+# --cost prices, USD per token (gpt-4o-mini): $0.15 per 1M in, $0.60 per 1M out.
+PRICE_INPUT = 0.15 / 1_000_000
+PRICE_OUTPUT = 0.60 / 1_000_000
+
+
+def cost_report(usages: list[extract.Usage]) -> str:
+    """Total tokens and USD for these calls, read from the API responses."""
+    if not usages:
+        return "  no model calls this run: $0.00"
+    prompt = sum(u.prompt_tokens for u in usages)
+    completion = sum(u.completion_tokens for u in usages)
+    by_source: dict[str, int] = {}
+    for u in usages:
+        by_source[u.source] = by_source.get(u.source, 0) + 1
+    calls = ", ".join(f"{name} {n}" for name, n in sorted(by_source.items()))
+    usd = prompt * PRICE_INPUT + completion * PRICE_OUTPUT
+    lines = [f"  call {n}: {u.source:<8} prompt_tokens={u.prompt_tokens:<6,} "
+             f"completion_tokens={u.completion_tokens:,}"
+             + ("" if u.reported else "  (no usage in response)")
+             for n, u in enumerate(usages, 1)]
+    lines += [f"  calls: {len(usages)} ({calls})",
+             f"  prompt tokens: {prompt:,}   completion tokens: {completion:,}   "
+             f"total: {prompt + completion:,}",
+             f"  cost: ${usd:.6f}  (at $0.15 per 1M input, $0.60 per 1M output)"]
+    missing = sum(1 for u in usages if not u.reported)
+    if missing:
+        lines.append(f"  note: {missing} response(s) reported no usage; counted as 0, "
+                     f"so the real cost may be higher")
+    return "\n".join(lines)
+
 
 def stage(out: Out, n: int, name: str) -> None:
     LAST_STAGE[0] = name
@@ -230,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="force the rules-only path even if a key is set")
     parser.add_argument("--brief-only", action="store_true",
                         help="no new narrative: plan and render the record as it is")
+    parser.add_argument("--cost", action="store_true",
+                        help="print tokens used and USD cost for this run")
     parser.add_argument("--debug", action="store_true",
                         help="show a traceback if something unexpected fails")
     args = parser.parse_args(argv)
@@ -252,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     if conn is None:
         return 1
     LAST_STAGE[0] = "start"
+    extract.reset_usage()
     try:
         if args.brief_only:
             return brief_out(conn, args.today, None)
@@ -266,6 +301,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         conn.close()
+        if args.cost:  # also after an urgent stop or an error: those calls were billed
+            print("\n== cost " + "=" * 63)
+            print(cost_report(extract.USAGE))
 
 
 if __name__ == "__main__":

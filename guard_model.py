@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import extract
 import safety
 from extract import Model, default_model
 from safety import ORDER, Category, Verdict
@@ -39,6 +40,9 @@ Return a JSON object: {"category": ..., "quote": ...}
 her message. Empty if category is "none"."""
 
 _CATEGORIES = {c.value: c for c in Category}
+
+# Token usage from calls sent with this prompt is logged as "guard".
+extract.PROMPT_SOURCES[SYSTEM_PROMPT] = "guard"
 
 
 def build_messages(text: str) -> list[dict[str, str]]:

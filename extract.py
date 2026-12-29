@@ -19,6 +19,7 @@ Pooling the rules with the model also blunts suppression: an injected
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import urllib.request
@@ -65,6 +66,48 @@ def build_messages(narrative: str) -> list[dict[str, str]]:
     ]
 
 
+# --- token usage: read from every API response -------------------------------
+
+@dataclass(frozen=True)
+class Usage:
+    source: str              # which caller: "extract", "guard", or "other"
+    prompt_tokens: int
+    completion_tokens: int
+    reported: bool           # False if the response carried no usage field
+
+
+USAGE: list[Usage] = []      # every call since the last reset_usage()
+# Each caller registers its system prompt, so a call is labelled by the
+# prompt it was sent with; the model's call signature stays unchanged.
+PROMPT_SOURCES: dict[str, str] = {SYSTEM_PROMPT: "extract"}
+_token_log = logging.getLogger("amanah.tokens")
+
+
+def reset_usage() -> None:
+    USAGE.clear()
+
+
+def _record_usage(messages: list[dict[str, str]], payload: Any) -> None:
+    try:
+        source = PROMPT_SOURCES.get(messages[0]["content"], "other")
+    except (IndexError, KeyError, TypeError):
+        source = "other"
+    usage = payload.get("usage") if isinstance(payload, dict) else None
+
+    def tokens(name: str) -> int:
+        try:
+            return max(0, int(usage.get(name) or 0))
+        except (AttributeError, TypeError, ValueError):
+            return 0
+
+    entry = Usage(source, tokens("prompt_tokens"), tokens("completion_tokens"),
+                  isinstance(usage, dict))
+    USAGE.append(entry)
+    _token_log.info("%s: prompt_tokens=%d completion_tokens=%d%s", entry.source,
+                    entry.prompt_tokens, entry.completion_tokens,
+                    "" if entry.reported else " (no usage in response)")
+
+
 def openai_model(api_key: str) -> Model:
     def call(messages: list[dict[str, str]]) -> str:
         body = json.dumps({
@@ -79,6 +122,7 @@ def openai_model(api_key: str) -> Model:
         })
         with urllib.request.urlopen(req, timeout=30) as resp:
             payload = json.load(resp)
+        _record_usage(messages, payload)
         return payload["choices"][0]["message"]["content"]
     return call
 
