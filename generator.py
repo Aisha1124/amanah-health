@@ -31,6 +31,7 @@ import json
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 import extract
@@ -167,13 +168,18 @@ def generate(narrative: str, model: Model | None = None,
     return Generation(ClinicalBrief(checked.findings), checked.dropped, used_model)
 
 
-def render(brief: ClinicalBrief, conn: sqlite3.Connection | None = None) -> str:
+def render(brief: ClinicalBrief, conn: sqlite3.Connection | None = None,
+           as_of: date | None = None) -> str:
     """Her quotes with cyclicity, the NG73 count, then appointment history.
 
+    History is appointments on or before `as_of` (default today): a booked
+    appointment that has not happened yet is not history.
     Raises BriefRefused if the brief's own language makes a claim.
     """
-    counts = store.dismissal_counts(conn) if conn else "No appointments recorded."
-    encounters = store.encounters(conn) if conn else []
+    as_of = as_of or date.today()
+    counts = (store.dismissal_counts(conn, as_of) if conn
+              else "No appointments recorded.")
+    encounters = store.encounters(conn, as_of) if conn else []
     return compose([findings_section(brief), count_section(brief),
                     history_section(counts, encounters)])
 

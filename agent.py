@@ -1,0 +1,316 @@
+"""Goal-conditioned deterministic planner over a finite action space.
+
+Goal         a clinically sufficient record by her appointment date D:
+             every NICE NG73 item (1.3.1 and 1.3.2) reported or denied
+Observation  her record, the NG73 rubric, her cycle phase, days to D
+Gap          declarative: goal items minus observed items
+Policy       decide(observation) -> Decision. A pure function: no I/O, no
+             clock, no model, no hidden state. Same input, same Decision.
+Actions      ASK_NOW | WAIT_UNTIL(d) | BRIEF | ESCALATE
+
+The rules below are checked in order; the first that holds decides. Each
+rule writes its own rationale from the facts it tested. Nothing explains
+a decision after the fact, and no language model is ever asked to.
+
+Questions are asked in the majority language of her record; an empty
+record carries the language of her most recent input; only then English.
+
+  escalate.no_appointment   no appointment after today in the record: book
+                            one, and take the brief as it stands to it
+  brief.goal_met            every NG73 item is reported or denied
+  brief.deadline            D is within BRIEF_LEAD_DAYS: brief now, gaps shown
+  ask.now                   some NG73 gap item is no better asked later
+  wait.next_period          every gap item is best reported during a period,
+                            she is not in one, and the next starts before D
+  wait.refused              as above, but her next period falls on or after D:
+                            waiting would miss the appointment, so ask now
+  ask.cycle_unknown         too few period starts to predict the next one
+
+WAIT_UNTIL is a planning result, not the absence of one. It fires only
+when asking now gives strictly worse evidence for EVERY gap item: each is
+period-related, and she would be recalling a past period instead of
+reporting the one she is in.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import statistics
+from dataclasses import dataclass
+from datetime import date, timedelta
+from enum import Enum
+
+import safety
+import store
+from brief import ng73_count, overall
+from schema import (NICE, NICE_FAMILY, ClinicalBrief, Presence, SUPPLEMENTARY,
+                    TrackedItem)
+
+I = TrackedItem
+MAX_QUESTIONS = 3
+PERIOD_DAYS = 5          # days 1-5 of a cycle count as "during her period"
+BRIEF_LEAD_DAYS = 1      # the brief goes out no later than the day before D
+
+GOAL = tuple(i for i in TrackedItem if i.source in (NICE, NICE_FAMILY))
+# Period-related items: best reported during a period, not recalled after.
+PERIOD_BOUND = (I.DYSMENORRHOEA, I.CYCLICAL_GI, I.CYCLICAL_URINARY)
+# 1.3.1 first, then 1.3.2, then supplementary; schema order within each.
+PRIORITY = tuple(i for s in (NICE, NICE_FAMILY, SUPPLEMENTARY)
+                 for i in TrackedItem if i.source == s)
+
+# One fixed question per item, in English and Arabic. Same neutral wording:
+# they ask what happens to her, never suggest what she should do.
+QUESTIONS = {
+    I.CHRONIC_PELVIC_PAIN: {
+        "en": "Do you have pain in your pelvis or lower belly that carries on "
+              "outside your period?",
+        "ar": "هل لديكِ ألم في الحوض أو أسفل البطن يستمر خارج وقت الدورة؟"},
+    I.DYSMENORRHOEA: {
+        "en": "During your period, does the pain stop you doing things such "
+              "as work, study or sleep?",
+        "ar": "أثناء الدورة، هل يمنعكِ الألم من أشياء مثل العمل أو الدراسة أو النوم؟"},
+    I.DEEP_DYSPAREUNIA: {
+        "en": "Do you get deep pain during or after sex?",
+        "ar": "هل تشعرين بألم عميق أثناء الجماع أو بعده؟"},
+    I.CYCLICAL_GI: {
+        "en": "Around your period, does it hurt to open your bowels?",
+        "ar": "في وقت الدورة، هل تشعرين بألم عند التبرز؟"},
+    I.CYCLICAL_URINARY: {
+        "en": "Around your period, does it hurt to pass urine, or is there "
+              "blood in it?",
+        "ar": "في وقت الدورة، هل تشعرين بألم عند التبول، أو هل يوجد دم في البول؟"},
+    I.INFERTILITY: {
+        "en": "Have you been trying to get pregnant, and has it been difficult?",
+        "ar": "هل تحاولين الحمل، وهل كان ذلك صعبًا؟"},
+    I.FAMILY_HISTORY: {
+        "en": "Has anyone in your family had endometriosis?",
+        "ar": "هل أُصيب أحد من عائلتكِ ببطانة الرحم المهاجرة؟"},
+    I.ANALGESIA_RESPONSE: {
+        "en": "Have you taken painkillers for it, and did they help?",
+        "ar": "هل أخذتِ مسكنات لهذا الألم، وهل ساعدتكِ؟"},
+    I.SYMPTOM_DURATION: {
+        "en": "How long have you had these symptoms?",
+        "ar": "منذ متى لديكِ هذه الأعراض؟"},
+    I.AGE_AT_ONSET: {
+        "en": "How old were you when the pain started?",
+        "ar": "كم كان عمركِ عندما بدأ الألم؟"},
+    I.MOVEMENT_POSTURE_PAIN: {
+        "en": "Does the pain change when you walk, sit or bend?",
+        "ar": "هل يتغير الألم عندما تمشين أو تجلسين أو تنحنين؟"},
+    I.ORGASM_PAIN: {
+        "en": "Do you get pain during or after orgasm?",
+        "ar": "هل تشعرين بألم أثناء النشوة أو بعدها؟"},
+}
+
+
+class Action(str, Enum):
+    ASK_NOW = "ASK_NOW"
+    WAIT_UNTIL = "WAIT_UNTIL"
+    BRIEF = "BRIEF"
+    ESCALATE = "ESCALATE"
+
+
+@dataclass(frozen=True)
+class Observation:
+    today: date
+    appointment: date | None
+    period_starts: tuple[date, ...]
+    record: ClinicalBrief
+    last_input: str = ""   # her most recent words, for the language only
+
+
+@dataclass(frozen=True)
+class Decision:
+    action: Action
+    rule: str
+    rationale: str
+    questions: tuple[TrackedItem, ...] = ()
+    prompts: tuple[str, ...] = ()   # the questions as she will read them
+    until: date | None = None
+    offer_brief: bool = False       # hand her the brief as it stands, now
+
+
+# --- derived facts: pure functions of the observation ------------------------
+
+def gap(obs: Observation, items=GOAL) -> tuple[TrackedItem, ...]:
+    """Goal items minus observed ones. Silence is not observation."""
+    return tuple(i for i in items
+                 if overall(obs.record, i) is Presence.NOT_MENTIONED)
+
+
+@dataclass(frozen=True)
+class Cycle:
+    day: int            # day of her current cycle, 1 = period start
+    next_start: date
+
+
+def cycle(obs: Observation) -> Cycle | None:
+    """Her cycle phase, or None if it cannot be predicted from the record."""
+    starts = sorted(d for d in obs.period_starts if d <= obs.today)
+    if len(starts) < 2:
+        return None
+    length = round(statistics.median((b - a).days for a, b in zip(starts, starts[1:])))
+    day = (obs.today - starts[-1]).days + 1
+    if day > length:
+        return None     # overdue: the next start is not predictable
+    return Cycle(day, starts[-1] + timedelta(days=length))
+
+
+def _names(items) -> str:
+    return ", ".join(i.value.replace("_", " ") for i in items)
+
+
+def language(obs: Observation) -> str:
+    """The majority language of her record; if it has none, of her most
+    recent input; only then English. One Arabic word in English text, or
+    the reverse, does not flip it."""
+    record = " ".join(f.source_quote for f in obs.record.substantiated())
+    for text in (record, obs.last_input):
+        lang = safety.majority_language(text)
+        if lang:
+            return lang
+    return "en"
+
+
+def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
+    asked = tuple(i for i in PRIORITY if i in items)[:MAX_QUESTIONS]
+    lang = language(obs)
+    return Decision(Action.ASK_NOW, rule, why, questions=asked,
+                    prompts=tuple(QUESTIONS[i][lang] for i in asked))
+
+
+# --- the policy --------------------------------------------------------------
+
+def decide(obs: Observation) -> Decision:
+    D, today = obs.appointment, obs.today
+    missing = gap(obs)
+    if D is None or D <= today:
+        reported, denied, silent = ng73_count(obs.record)
+        still = (f" Still not mentioned: {_names(missing)}." if missing
+                 else " Every NG73 item is reported or denied.")
+        return Decision(Action.ESCALATE, "escalate.no_appointment",
+                        f"No appointment after today is in the record, so there "
+                        f"is no date to plan towards. Two actions: book an "
+                        f"appointment, and take the brief as it stands to it. It "
+                        f"has {reported} of 6 NG73 1.3.1 items reported, {denied} "
+                        f"denied, {silent} not mentioned.{still} A brief from an "
+                        f"incomplete record is better than arriving with nothing.",
+                        offer_brief=True)
+    days = (D - today).days
+    if not missing:
+        return Decision(Action.BRIEF, "brief.goal_met",
+                        f"Every NG73 item is reported or denied, {days} days "
+                        f"before the appointment on {D}.")
+    if days <= BRIEF_LEAD_DAYS:
+        return Decision(Action.BRIEF, "brief.deadline",
+                        f"The appointment is on {D}, {days} day(s) away. The "
+                        f"brief goes now; still not mentioned: {_names(missing)}.")
+
+    c = cycle(obs)
+    in_period = c is not None and c.day <= PERIOD_DAYS
+    now_ok = [i for i in missing if i not in PERIOD_BOUND or in_period]
+    extra = gap(obs, PRIORITY)  # supplementary may fill spare question slots
+    if now_ok:
+        when = f" She is on day {c.day} of her cycle." if in_period else ""
+        return _ask(obs, "ask.now", now_ok + [i for i in extra if i not in missing],
+                    f"Not yet mentioned and no better asked later: "
+                    f"{_names(now_ok)}.{when}")
+    # Every remaining gap item is period-bound and she is not in her period.
+    if c is None:
+        return _ask(obs, "ask.cycle_unknown", missing,
+                    f"Best reported during a period: {_names(missing)}. Fewer "
+                    f"than two recorded period starts, or her period is late, "
+                    f"so the next one cannot be predicted. Asking now.")
+    if c.next_start < D:
+        return Decision(Action.WAIT_UNTIL, "wait.next_period",
+                        f"Still not mentioned: {_names(missing)}. All are best "
+                        f"reported during a period. She is on day {c.day}; asked "
+                        f"now she would recall a past period. Her next period is "
+                        f"expected {c.next_start}, before the appointment on {D}, "
+                        f"so asking then gives strictly better evidence.",
+                        until=c.next_start)
+    return _ask(obs, "wait.refused", missing,
+                f"Still not mentioned: {_names(missing)}, best reported during "
+                f"a period. Her next period is expected {c.next_start}, which is "
+                f"not before the appointment on {D}. Waiting would miss it, so "
+                f"asking now, from recall.")
+
+
+# --- observation from the record: the only part that reads storage ------------
+
+def observe(conn: sqlite3.Connection, today: date,
+            last_input: str | None = None) -> Observation:
+    """`last_input` is the message she just sent, if any. Without one, her
+    most recent words in the record stand in: what she last wrote about an
+    appointment."""
+    if last_input is None:
+        last_input = store.latest_encounter_text(conn)
+    return Observation(
+        today=today,
+        appointment=store.next_appointment(conn, today),
+        period_starts=tuple(date.fromisoformat(d) for d in store.period_starts(conn)),
+        record=store.brief(conn),
+        last_input=last_input,
+    )
+
+
+def show(decision: Decision) -> str:
+    head = decision.action.value + (f"({decision.until})" if decision.until else "")
+    lines = [f"{head}   rule: {decision.rule}", f"  why: {decision.rationale}"]
+    lines += [f"  ask: {prompt}" for prompt in decision.prompts]
+    if decision.offer_brief:
+        lines.append("  offer: the brief as it stands, to take to the appointment")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    import os
+    import tempfile
+
+    from schema import Finding
+
+    TODAY = date(2027, 1, 5)
+    P = Presence
+
+    def said(item, quote, presence=P.REPORTED):
+        return Finding(item, presence, quote)
+
+    NON_PERIOD = [said(I.CHRONIC_PELVIC_PAIN, "my pelvis aches all the time"),
+                  said(I.DEEP_DYSPAREUNIA, "sex doesn't hurt", P.DENIED),
+                  said(I.INFERTILITY, "we are not trying for a baby", P.DENIED),
+                  said(I.FAMILY_HISTORY, "my mum had endometriosis")]
+    PERIOD = [said(I.DYSMENORRHOEA, "my periods stop me going to work"),
+              said(I.CYCLICAL_GI, "pooing hurts on my period"),
+              said(I.CYCLICAL_URINARY, "peeing is fine on my period", P.DENIED)]
+    STARTS = ["2026-11-04", "2026-12-02", "2026-12-30"]   # 28-day cycle
+
+    SCENARIOS = [
+        ("1. Nothing recorded yet, appointment in 3 weeks",
+         [], STARTS, "2027-01-26"),
+        ("2. Only period items missing; next period before the appointment",
+         NON_PERIOD, ["2026-11-14", "2026-12-12"], "2027-01-26"),
+        ("3. The same record, but the appointment comes first",
+         NON_PERIOD, ["2026-11-14", "2026-12-12"], "2027-01-08"),
+        ("4. Every NG73 item reported or denied",
+         NON_PERIOD + PERIOD, STARTS, "2027-01-26"),
+        ("5. No appointment booked",
+         NON_PERIOD, STARTS, None),
+        ("6. Arabic record, appointment in 3 weeks",
+         [said(I.DYSMENORRHOEA, "ألم الدورة يمنعني من الذهاب للعمل كل شهر")],
+         STARTS, "2027-01-26"),
+    ]
+    for title, findings, starts, appointment in SCENARIOS:
+        with tempfile.TemporaryDirectory() as tmp:
+            conn = store.connect(os.path.join(tmp, "plan.db"))
+            for f in findings:
+                store.add_entry(conn, "2027-01-01", f)
+            for s in starts:
+                store.add_period_start(conn, s)
+            if appointment:
+                store.add_encounter(conn, appointment, "GP", "", "")
+            obs = observe(conn, TODAY)
+            conn.close()
+        print(f"\n{title}")
+        print(f"  today {obs.today}, appointment {obs.appointment}, "
+              f"period starts {[str(d) for d in obs.period_starts]}")
+        print("  " + show(decide(obs)).replace("\n", "\n  "))

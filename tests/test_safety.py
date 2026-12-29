@@ -133,6 +133,18 @@ class Properties(unittest.TestCase):
         v = check("هل عندي بطانة الرحم المهاجرة؟")
         self.assertRegex(v.message, "[؀-ۿ]")
 
+    def test_majority_language_counts_words(self):
+        cases = [("the pain is شديد", "en"), ("الألم شديد جدا today", "ar"),
+                 ("My periods hurt", "en"), ("ألم الدورة", "ar"),
+                 ("pain شديد", None), ("", None), ("12 34 ?", None)]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(safety.majority_language(text), expected)
+
+    def test_reply_language_is_unchanged(self):
+        # The guard still answers in Arabic if she wrote any Arabic.
+        self.assertEqual(safety.language("the pain is شديد"), "ar")
+
     def test_diacritics_do_not_hide_arabic(self):
         self.assertEqual(check("أَنَا حَامِلٌ وَعِنْدِي نَزِيفٌ").category, U)
 

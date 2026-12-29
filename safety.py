@@ -188,6 +188,26 @@ def language(text: str) -> str:
     return "ar" if _ARABIC.search(text) else "en"
 
 
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def majority_language(text: str) -> str | None:
+    """The language most of her words are in: "ar", "en", or None on a tie.
+
+    Counted by word, so "the pain is شديد" is English: one Arabic word in
+    a mixed sentence does not flip the language. No words is also None.
+    """
+    ar = en = 0
+    for word in text.split():
+        if _ARABIC.search(word):
+            ar += 1
+        elif _LATIN.search(word):
+            en += 1
+    if ar == en:
+        return None
+    return "ar" if ar > en else "en"
+
+
 def normalise_mapped(text: str) -> tuple[str, list[int]]:
     """Normalised text plus, for each of its characters, the index in `text`."""
     chars: list[str] = []

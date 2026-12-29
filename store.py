@@ -181,8 +181,13 @@ def add_clinician_report(conn: sqlite3.Connection, on: date | str,
                          outcome=report.quote)
 
 
-def encounters(conn: sqlite3.Connection) -> list[Encounter]:
-    rows = conn.execute(_current("encounters") + " ORDER BY date, id").fetchall()
+def encounters(conn: sqlite3.Connection,
+               as_of: date | str | None = None) -> list[Encounter]:
+    """Current encounters; with `as_of`, only those on or before that date."""
+    sql, args = _current("encounters"), ()
+    if as_of is not None:
+        sql, args = f"SELECT * FROM ({sql}) WHERE date <= ?", (_iso(as_of),)
+    rows = conn.execute(sql + " ORDER BY date, id", args).fetchall()
 
     def b(v: int | None) -> bool | None:
         return None if v is None else bool(v)
@@ -205,9 +210,27 @@ def dismissal_summary(conn: sqlite3.Connection) -> str:
             f"Last ({last_on}, {last.clinician}): “{last.outcome}”.")
 
 
-def dismissal_counts(conn: sqlite3.Connection) -> str:
+def latest_encounter_text(conn: sqlite3.Connection) -> str:
+    """Her most recently recorded words about an appointment, or ""."""
+    row = conn.execute(
+        f"SELECT raised, outcome FROM ({_current('encounters')}) "
+        "WHERE trim(raised) != '' OR trim(outcome) != '' "
+        "ORDER BY id DESC LIMIT 1").fetchone()
+    return "" if row is None else f"{row['raised']} {row['outcome']}".strip()
+
+
+def next_appointment(conn: sqlite3.Connection, today: date | str) -> date | None:
+    """Her booked appointment: the earliest encounter dated after `today`."""
+    row = conn.execute(
+        f"SELECT MIN(date) FROM ({_current('encounters')}) WHERE date > ?",
+        (_iso(today),)).fetchone()
+    return date.fromisoformat(row[0]) if row[0] else None
+
+
+def dismissal_counts(conn: sqlite3.Connection,
+                     as_of: date | str | None = None) -> str:
     """The counts alone: no clinician's words, so it is all our own language."""
-    encs = encounters(conn)
+    encs = encounters(conn, as_of)
     if not encs:
         return "No appointments recorded."
     n = len(encs)
