@@ -130,6 +130,16 @@ raises `BriefRefused`, rendering nothing, on any problem:
 | clinician words outside the history section | `brief.clinician_outside_history` |
 | clinician words with no clinician named | `brief.clinician_unattributed` |
 
+The brief may name the guideline it implements. `verifier.GUIDELINE_REFERENCES`
+is a fixed list of exact strings ("NICE NG73 criteria for suspected
+endometriosis", and the source line "NICE guideline NG73, Endometriosis:
+diagnosis and management, recommendations 1.3.1 and 1.3.2. Published September 2017,
+last updated November 2024."). A `SYSTEM` segment is exempt
+only if it is **exactly** one of them, as a whole segment. The phrase
+embedded in a sentence, re-cased, or followed by another word is scanned
+like any other text, so "She has NICE NG73 criteria for suspected
+endometriosis" is refused.
+
 `HER` and `CLINICIAN` segments are never scanned: the brief is reporting
 what she said or was told, not making a claim. So
 `2026-03-12, GP: “The GP said it might be stage 4”` renders, and a brief

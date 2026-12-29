@@ -2,6 +2,7 @@ import unittest
 
 from schema import (
     NICE,
+    NICE_FAMILY,
     SUPPLEMENTARY,
     ClinicalBrief,
     CycleRelation,
@@ -15,10 +16,15 @@ class TrackedItemTests(unittest.TestCase):
     def test_twelve_items(self):
         self.assertEqual(len(TrackedItem), 12)
 
-    def test_six_nice_six_supplementary(self):
+    def test_six_131_one_132_five_supplementary(self):
         sources = [item.source for item in TrackedItem]
         self.assertEqual(sources.count(NICE), 6)
-        self.assertEqual(sources.count(SUPPLEMENTARY), 6)
+        self.assertEqual(sources.count(NICE_FAMILY), 1)
+        self.assertEqual(sources.count(SUPPLEMENTARY), 5)
+
+    def test_family_history_is_cited_from_132(self):
+        self.assertEqual(TrackedItem.FAMILY_HISTORY.source, "NICE NG73 1.3.2 [2024]")
+        self.assertNotEqual(TrackedItem.FAMILY_HISTORY.source, NICE)
 
 
 class FindingTests(unittest.TestCase):

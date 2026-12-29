@@ -303,7 +303,8 @@ def verify(candidates: Iterable[Any], source: str) -> Verification:
 # --- the brief's own language ------------------------------------------------
 # SCOPE. The forbidden terms apply to what THIS SYSTEM writes, and only that:
 #
-#   Voice.SYSTEM     scanned, in every section, the history included
+#   Voice.SYSTEM     scanned, in every section, the history included,
+#                    except a segment that is exactly a GUIDELINE_REFERENCE
 #   Voice.HER        not scanned: her words, already verified as findings
 #   Voice.CLINICIAN  not scanned: quoted and attributed. Allowed only in the
 #                    history section, and only with a clinician named.
@@ -321,6 +322,18 @@ FORBIDDEN = re.compile(
 )
 
 
+# The guideline the brief implements may be named, word for word, as a whole
+# segment of its own. A fixed list, matched exactly: a reference cannot be
+# embedded in a sentence ("she has NICE NG73 criteria for ...") and an
+# extra word after it ("... endometriosis: likely") breaks the match.
+GUIDELINE_REFERENCES = frozenset({
+    "NICE NG73 criteria for suspected endometriosis",
+    "NICE guideline NG73, Endometriosis: diagnosis and management, "
+    "recommendations 1.3.1 and 1.3.2. Published September 2017, last updated "
+    "November 2024.",
+})
+
+
 @dataclass(frozen=True)
 class BriefViolation:
     reason: str
@@ -335,6 +348,8 @@ def check_brief(sections: Iterable[Section]) -> tuple[BriefViolation, ...]:
         for line in section.lines:
             for seg in line:
                 if seg.voice is Voice.SYSTEM:
+                    if seg.text in GUIDELINE_REFERENCES:
+                        continue
                     if FORBIDDEN.search(normalise(seg.text)):
                         problems.append(BriefViolation(
                             "brief.system_claim", section.name, seg.text))

@@ -91,6 +91,74 @@ class Scope(unittest.TestCase):
             compose([findings_section(EMPTY), system("high risk")])
 
 
+class GuidelineReference(unittest.TestCase):
+    HEADING = "NICE NG73 criteria for suspected endometriosis"
+    SOURCE = ("NICE guideline NG73, Endometriosis: diagnosis and management, "
+              "recommendations 1.3.1 and 1.3.2. Published September 2017, "
+              "last updated "
+              "November 2024.")
+
+    def test_allowlist_is_exactly_the_heading_and_source(self):
+        self.assertEqual(verifier.GUIDELINE_REFERENCES, {self.HEADING, self.SOURCE})
+
+    def test_cites_131_for_the_six_and_132_for_family_history(self):
+        brief = generator.generate("My mum had endometriosis. My periods hurt "
+                                   "every month.", use_default_model=False).brief
+        lines = generator.render(brief).splitlines()
+        self.assertIn(self.SOURCE, lines)
+        self.assertIn("NICE NG73 1.3.1 items: 1 of 6 reported, 0 denied, "
+                      "5 not mentioned. A count of what she said, not an "
+                      "assessment.", lines)
+        self.assertIn("NICE NG73 1.3.2 [2024], family history: reported. "
+                      "Listed separately; not part of the 1.3.1 count.", lines)
+        # In the findings, family history sits under its own citation.
+        at = lines.index("NICE NG73 1.3.2 [2024], listed separately from the "
+                         "1.3.1 count:")
+        self.assertEqual(lines[at + 1], "- Family history:")
+        self.assertEqual(lines[at + 2], "    reported, “My mum had endometriosis”")
+        six = lines[lines.index("NICE NG73 1.3.1:") + 1:at]
+        self.assertEqual(len([l for l in six if l.startswith("- ")]), 6)
+
+    def test_family_history_never_enters_the_131_count(self):
+        brief = generator.generate("My mum had endometriosis.",
+                                   use_default_model=False).brief
+        self.assertIn("0 of 6 reported, 0 denied, 6 not mentioned",
+                      generator.render(brief))
+
+    def test_brief_renders_with_explicit_ng73_reference(self):
+        text = generator.render(EMPTY)
+        lines = text.splitlines()
+        self.assertIn(self.HEADING, lines)
+        self.assertIn(self.SOURCE, lines)
+        self.assertLess(lines.index(self.HEADING),
+                        lines.index(next(l for l in lines if "items:" in l)))
+
+    def test_references_would_fail_without_the_allowlist(self):
+        for ref in (self.HEADING, self.SOURCE):
+            with self.subTest(ref=ref):
+                self.assertIn(ref, verifier.GUIDELINE_REFERENCES)
+                self.assertTrue(verifier.FORBIDDEN.search(safety.normalise(ref)))
+                self.assertEqual(reasons([system(ref, "count")]), [])
+
+    def test_only_an_exact_whole_segment_is_exempt(self):
+        for text in (self.HEADING + ": likely",
+                     "She has " + self.HEADING,
+                     self.HEADING.lower(),
+                     self.HEADING + " ",
+                     "NICE NG73 criteria for suspected endometriosis met"):
+            with self.subTest(text=text):
+                self.assertEqual(reasons([system(text, "count")]),
+                                 ["brief.system_claim"])
+
+    def test_a_reference_beside_a_claim_does_not_cover_it(self):
+        line = (Segment(self.HEADING), Segment(": likely"))
+        self.assertEqual(reasons([Section("count", (line,))]),
+                         ["brief.system_claim"])
+
+    def test_allowlist_is_fixed(self):
+        self.assertIsInstance(verifier.GUIDELINE_REFERENCES, frozenset)
+
+
 class OwnLanguageIsClean(unittest.TestCase):
     def test_every_system_string_passes(self):
         with tempfile.TemporaryDirectory() as tmp:

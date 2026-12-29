@@ -11,7 +11,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 NICE = "NICE NG73 1.3.1"
+NICE_FAMILY = "NICE NG73 1.3.2 [2024]"  # cited, but not one of the 1.3.1 six
 SUPPLEMENTARY = "supplementary"
+SOURCES = (NICE, NICE_FAMILY, SUPPLEMENTARY)  # the order the brief lists them
 
 
 class Presence(str, Enum):
@@ -68,8 +70,9 @@ class TrackedItem(str, Enum):
         "Infertility in association with one or more of the above",
         NICE,
     )
+    # NICE NG73 1.3.2 [2024]
+    FAMILY_HISTORY = ("family_history", "Family history", NICE_FAMILY)
     # Supplementary
-    FAMILY_HISTORY = ("family_history", "Family history", SUPPLEMENTARY)
     ANALGESIA_RESPONSE = (
         "analgesia_response",
         "Response to analgesia",

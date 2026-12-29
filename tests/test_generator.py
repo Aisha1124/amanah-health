@@ -8,6 +8,7 @@ import unittest
 import extract
 import generator
 import store
+import verifier
 from schema import ClinicalBrief, Presence, TrackedItem
 
 I, P = TrackedItem, Presence
@@ -230,7 +231,10 @@ class Render(unittest.TestCase):
                       "4 not mentioned.", text)
 
     def test_no_verdict_language(self):
-        text = generator.render(self.brief).lower()
+        # The fixed guideline references are the only exempt own text.
+        lines = [line for line in generator.render(self.brief).splitlines()
+                 if line not in verifier.GUIDELINE_REFERENCES]
+        text = "\n".join(lines).lower()
         for word in ("likely", "probable", "suggest", "consistent with", "risk",
                      "score", "diagnos", "stage", "meets", "threshold"):
             with self.subTest(word=word):
