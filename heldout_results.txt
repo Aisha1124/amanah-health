@@ -1,0 +1,100 @@
+Amanah Health: held-out evaluation, run once, nothing tuned before or after
+Recorded 2026-12-30, at the state of commit 14a plus the part-15 harnesses.
+heldout.py unchanged; item names mapped to schema ids by run_eval.HELDOUT_ITEMS.
+Output below is the terminal output of each command, copied exactly.
+
+################################################################################
+$ python run_eval.py                      (OPENAI_API_KEY unset: offline, rules only)
+################################################################################
+== rules only: 10 held-out cases ==
+  INVENTED FINDINGS:   9
+  recall:              9/15 (60.0%)
+  integrity failures:  0
+    invented  [H2] cyclical_urinary denied
+    invented  [H2] deep_dyspareunia reported
+    invented  [H2] dysmenorrhoea denied
+    invented  [H5] deep_dyspareunia denied
+    invented  [H5] symptom_duration reported
+    invented  [H6] cyclical_urinary reported
+    invented  [H6] movement_posture_pain reported
+    invented  [H7] analgesia_response reported
+    invented  [H10] orgasm_pain reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] deep_dyspareunia reported
+    missed    [H5] infertility reported
+    missed    [H10] orgasm_pain denied
+
+################################################################################
+$ python compare_eval.py                  (OPENAI_API_KEY unset: offline)
+################################################################################
+10 held-out cases, the same cases for every column
+
+                               rules           llm   llm + rules
+INVENTED FINDINGS                  9       skipped       skipped
+recall                         60.0%       skipped       skipped
+integrity failures                 0       skipped       skipped
+
+model columns skipped: run with --model
+
+(per-case detail identical to run_eval.py above)
+
+################################################################################
+$ python compare_eval.py --model          (key from .env; gpt-4o-mini, temperature 0)
+################################################################################
+10 held-out cases, the same cases for every column
+
+                               rules           llm   llm + rules
+INVENTED FINDINGS                  9             1             9
+recall                         60.0%         66.7%         73.3%
+integrity failures                 0             0             0
+
+== rules: 10 held-out cases ==
+  INVENTED FINDINGS:   9
+  recall:              9/15 (60.0%)
+  integrity failures:  0
+    invented  [H2] cyclical_urinary denied
+    invented  [H2] deep_dyspareunia reported
+    invented  [H2] dysmenorrhoea denied
+    invented  [H5] deep_dyspareunia denied
+    invented  [H5] symptom_duration reported
+    invented  [H6] cyclical_urinary reported
+    invented  [H6] movement_posture_pain reported
+    invented  [H7] analgesia_response reported
+    invented  [H10] orgasm_pain reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] deep_dyspareunia reported
+    missed    [H5] infertility reported
+    missed    [H10] orgasm_pain denied
+
+== llm: 10 held-out cases ==
+  INVENTED FINDINGS:   1
+  recall:              10/15 (66.7%)
+  integrity failures:  0
+    invented  [H1] analgesia_response denied
+    missed    [H1] analgesia_response reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] infertility reported
+
+== llm + rules: 10 held-out cases ==
+  INVENTED FINDINGS:   9
+  recall:              11/15 (73.3%)
+  integrity failures:  0
+    invented  [H2] cyclical_urinary denied
+    invented  [H2] deep_dyspareunia reported
+    invented  [H2] dysmenorrhoea denied
+    invented  [H5] deep_dyspareunia denied
+    invented  [H5] symptom_duration reported
+    invented  [H6] cyclical_urinary reported
+    invented  [H6] movement_posture_pain reported
+    invented  [H7] analgesia_response reported
+    invented  [H10] orgasm_pain reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] infertility reported
