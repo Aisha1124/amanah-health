@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Amanah Health</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Amanah Health</h1>
+      <p class="lede">Your words, kept as you said them, in a brief for your appointment.</p>
+    </header>
+
+    <form id="narrative-form">
+      <label for="narrative">What has been happening?</label>
+      <textarea id="narrative" name="narrative" dir="auto" rows="6" maxlength="5000"
+                required placeholder="My periods stop me going to work every month…"></textarea>
+      <p class="hint"><span id="count">0</span> / 5,000 characters</p>
+
+      <div class="row">
+        <label for="appointment">Appointment date <span class="optional">(optional)</span></label>
+        <input id="appointment" name="appointment" type="date">
+      </div>
+      <div class="row">
+        <input id="use-model" name="use_model" type="checkbox" checked>
+        <label for="use-model">Use the language model too, if the server has one</label>
+      </div>
+
+      <button type="submit" id="submit">Record and show my brief</button>
+      <p id="status" role="status" aria-live="polite"></p>
+    </form>
+
+    <section id="urgent" class="urgent" hidden role="alert"></section>
+
+    <section id="result" hidden>
+      <h2>Your brief</h2>
+      <pre id="brief" dir="auto"></pre>
+
+      <h2>Next step</h2>
+      <div id="plan"></div>
+
+      <details>
+        <summary>How this was worked out, stage by stage</summary>
+        <ol id="stages"></ol>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

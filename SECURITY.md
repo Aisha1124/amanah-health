@@ -211,6 +211,29 @@ positive would throw her record away.
 If a rule and the model both say urgent, the rule's verdict is the one
 returned, and the pipeline stops.
 
+## The HTTP API (`api.py`)
+
+Standard library only (`http.server`). Endpoints call existing code; the
+pipeline itself is `run_pipeline.pipeline()`. Controls:
+
+- `POST /narrative` is rate-limited per client (`AMANAH_RATE_LIMIT`,
+  default 10 per 60 s); every attempt counts, valid or not. 429 carries
+  `Retry-After`.
+- A body over 64 KB is refused unread (413). The narrative is capped at
+  5,000 characters, and a blank or unknown field is refused (422).
+  Validation errors name the field and the problem, never the submitted text.
+- CORS: an allowlist from `AMANAH_CORS_ORIGINS`; the server refuses to
+  start if it contains `*`. Same-origin needs no entry: the frontend is
+  served from `static/` by the same server.
+- Secrets come from the environment only; `.env` is never read here.
+- Every response: `nosniff`, `Referrer-Policy: no-referrer`,
+  `X-Frame-Options: DENY`, CSP `default-src 'self'`; API responses are
+  `no-store`. Static paths cannot escape `static/`.
+- Logs carry rule names, counts and drop reasons, never her narrative,
+  her quotes or an encounter's text.
+- Binds to 127.0.0.1 unless `--host` says otherwise. The rate limiter is
+  in memory, per process.
+
 ## Suppression
 
 An injection does not have to add a false finding. It can tell the model to

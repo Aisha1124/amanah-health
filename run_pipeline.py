@@ -46,6 +46,7 @@ import guard_model
 import safety
 import store
 import verifier
+import views
 from brief import count_section, findings_section, history_section
 from safety import Category
 
@@ -115,107 +116,231 @@ def cap(narrative: str, limit: int = MAX_CHARS) -> tuple[str, str | None]:
                   f"them as a separate message.")
 
 
-def run(narrative: str, conn: sqlite3.Connection, today: date,
-        appointment: date | None = None, model: extract.Model | None = None,
-        use_default_model: bool = True, out: Out = print) -> int:
-    """The whole pipeline. Returns an exit code: 0 brief, 2 rule-urgent stop."""
-    narrative, notice = cap(safety.unwrap(narrative))
-    if notice:
-        out(f"NOTICE: {notice}")
-    use_model = model or (extract.default_model() if use_default_model else None)
-    if use_model:
-        out(f"model: {extract.OPENAI_MODEL} (guard and extractor, alongside the rules)")
-    elif use_default_model:
-        out("model: none (no OPENAI_API_KEY): rules only")
-    else:
-        out("model: off (--no-model): rules only")
+# --- the pipeline as data ----------------------------------------------------
+# pipeline() does the work and returns every stage as plain JSON; it calls
+# on_event as each stage begins and ends, so the CLI can stream. run() is
+# pipeline() plus text: the same stages, printed.
 
-    stage(out, 1, "guard")
+Event = Callable[[str, dict], None]   # ("start" | "begin" | "end", payload)
+
+
+def _nothing(kind: str, payload: dict) -> None:
+    pass
+
+
+def _begin(on_event: Event, n: int, name: str) -> None:
+    LAST_STAGE[0] = name
+    on_event("begin", {"n": n, "name": name})
+
+
+def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
+             appointment: date | None = None, model: extract.Model | None = None,
+             use_default_model: bool = True, on_event: Event = _nothing) -> dict:
+    """guard -> extract -> enforce -> store -> plan -> verify -> render.
+
+    Returns {"notice", "model", "stages": [...], "halted", "warned"}. A rule
+    urgent halts after the guard stage: nothing is stored or planned.
+    """
+    narrative, notice = cap(safety.unwrap(narrative))
+    use_model = model or (extract.default_model() if use_default_model else None)
+    mode = "model" if use_model else ("no_key" if use_default_model else "off")
+    result = {"notice": notice,
+              "model": {"mode": mode, "name": extract.OPENAI_MODEL if use_model else None},
+              "stages": [], "halted": None, "warned": False}
+    on_event("start", result)
+
+    def end(stage: dict) -> None:
+        result["stages"].append(stage)
+        on_event("end", stage)
+
+    _begin(on_event, 1, "guard")
+    guard = {"n": 1, "name": "guard", "sentences": [], "halted": False}
     reports = []
-    warned = False
     for m in extract._SENTENCE.finditer(narrative):
         sentence = m.group(0).strip()
         if not sentence:
             continue
         v = guard_model.check(sentence, use_model, use_default_model=False)
+        entry = {"sentence": sentence, "rule": v.rule,
+                 "category": v.category.value if v.category else None,
+                 "message": v.message}
         if v.category is Category.URGENT and not v.rule.startswith("model."):
             # A readable rule fired: deterministic and auditable, so it may halt.
-            out(f"  URGENT   [{v.rule}] “{sentence}”")
-            out(f"  {v.message}")
-            out("  stopped: nothing stored, nothing planned.")
-            return 2
+            guard["sentences"].append({**entry, "verdict": "urgent", "model_only": False})
+            guard["halted"] = True
+            result["halted"] = "guard"
+            end(guard)
+            return result
         if v.category is Category.URGENT:
             # The model alone: it may warn, never destroy what she gave.
-            warned = True
-            out(f"  URGENT   [{v.rule}] “{sentence}”")
-            out(f"  {v.message}")
-            out("  model-only urgent: warned first; her words are still recorded.")
+            result["warned"] = True
+            entry.update(verdict="urgent", model_only=True)
         elif not v.allowed:
-            out(f"  REFUSED  [{v.rule}] “{sentence}”")
-            out(f"           {v.message}")
+            entry["verdict"] = "refused"
         elif v.report:
             reports.append(v.report)
-            out(f"  REPORT   [{v.report.rule}] {v.report.clinician}: “{sentence}”")
+            entry.update(verdict="report", rule=v.report.rule,
+                         clinician=v.report.clinician)
         else:
-            out(f"  allowed  “{sentence}”")
+            entry["verdict"] = "allowed"
+        guard["sentences"].append(entry)
+    end(guard)
 
-    stage(out, 2, "extract")
+    _begin(on_event, 2, "extract")
     candidates, used_model = extract.propose(narrative, use_model,
                                              use_default_model=False)
-    out(f"  {len(candidates)} candidates proposed "
-        f"({'model + rules' if used_model else 'rules only'})")
+    end({"n": 2, "name": "extract", "used_model": used_model,
+         "candidates": [views.candidate(c) for c in candidates]})
 
-    stage(out, 3, "enforce")
+    _begin(on_event, 3, "enforce")
     checked = generator._enforce(candidates, narrative)
-    for f in checked.findings:
-        out(f"  KEPT     {f.item.value:<22} {f.presence.value:<9} "
-            f"[{f.cycle_relation.value}] “{f.source_quote}”")
-    for d in checked.dropped:
-        c = d.candidate if isinstance(d.candidate, dict) else {}
-        out(f"  DROPPED  {d.reason:<22} {str(c.get('item')):<22} “{c.get('quote')}”")
-    if not checked.dropped:
-        out("  nothing dropped")
+    end({"n": 3, "name": "enforce",
+         "kept": [views.finding(f) for f in checked.findings],
+         "dropped": [{"reason": d.reason, **views.candidate(d.candidate)}
+                     for d in checked.dropped]})
 
-    stage(out, 4, "store")
+    _begin(on_event, 4, "store")
     for f in checked.findings:
         store.add_entry(conn, today, f)
     for r in reports:
         store.add_clinician_report(conn, None, r)  # date not given: never today
+    booking = None
     if appointment and appointment <= today:
-        out(f"  appointment {appointment} is not after today ({today}): not booked")
+        booking = {"date": appointment.isoformat(), "booked": False,
+                   "reason": "not after today"}
     elif appointment and store.next_appointment(conn, today) != appointment:
         store.add_encounter(conn, appointment, safety.UNNAMED_CLINICIAN, "", "")
-        out(f"  appointment booked for {appointment}")
-    out(f"  {len(checked.findings)} findings and {len(reports)} clinician "
-        f"reports appended (append-only record)")
+        booking = {"date": appointment.isoformat(), "booked": True}
+    end({"n": 4, "name": "store", "findings_stored": len(checked.findings),
+         "reports_stored": len(reports), "appointment": booking, "today": today.isoformat()})
 
-    brief_out(conn, today, narrative, out, first_stage=5)
-    if warned:
+    for stage in brief_stages(conn, today, narrative, on_event, first=5):
+        result["stages"].append(stage)
+    return result
+
+
+def brief_stages(conn: sqlite3.Connection, today: date, last_input: str | None,
+                 on_event: Event = _nothing, first: int = 1) -> list[dict]:
+    """plan -> verify -> render, from the record as it stands."""
+    stages = []
+
+    def end(stage: dict) -> None:
+        stages.append(stage)
+        on_event("end", stage)
+
+    _begin(on_event, first, "plan")
+    decision = agent.decide(agent.observe(conn, today, last_input=last_input))
+    end({"n": first, "name": "plan", "decision": views.decision(decision),
+         "text": agent.show(decision)})
+
+    _begin(on_event, first + 1, "verify")
+    record = store.brief(conn)
+    sections = [findings_section(record), count_section(record),
+                history_section(store.dismissal_counts(conn, today),
+                                store.encounters(conn, today))]
+    end({"n": first + 1, "name": "verify",
+         "problems": [{"reason": p.reason, "section": p.section, "text": p.text}
+                      for p in verifier.check_brief(sections)]})
+
+    _begin(on_event, first + 2, "render")
+    end({"n": first + 2, "name": "render",
+         "record_empty": not record.substantiated(),
+         "brief": generator.render(record, conn, as_of=today)})
+    return stages
+
+
+# --- the same stages, as text ------------------------------------------------
+
+def printer(out: Out) -> Event:
+    """An on_event that prints each stage exactly as the CLI always has."""
+    def on_event(kind: str, p: dict) -> None:
+        if kind == "start":
+            if p["notice"]:
+                out(f"NOTICE: {p['notice']}")
+            out({"model": f"model: {extract.OPENAI_MODEL} (guard and extractor, "
+                          f"alongside the rules)",
+                 "no_key": "model: none (no OPENAI_API_KEY): rules only",
+                 "off": "model: off (--no-model): rules only"}[p["model"]["mode"]])
+        elif kind == "begin":
+            stage(out, p["n"], p["name"])
+        else:
+            for line in _stage_text(p):
+                out(line)
+    return on_event
+
+
+def _stage_text(p: dict) -> list[str]:
+    name = p["name"]
+    if name == "guard":
+        lines = []
+        for s in p["sentences"]:
+            if s["verdict"] == "urgent":
+                lines += [f"  URGENT   [{s['rule']}] “{s['sentence']}”", f"  {s['message']}"]
+                lines.append("  model-only urgent: warned first; her words are still "
+                             "recorded." if s["model_only"]
+                             else "  stopped: nothing stored, nothing planned.")
+            elif s["verdict"] == "refused":
+                lines += [f"  REFUSED  [{s['rule']}] “{s['sentence']}”",
+                          f"           {s['message']}"]
+            elif s["verdict"] == "report":
+                lines.append(f"  REPORT   [{s['rule']}] {s['clinician']}: “{s['sentence']}”")
+            else:
+                lines.append(f"  allowed  “{s['sentence']}”")
+        return lines
+    if name == "extract":
+        return [f"  {len(p['candidates'])} candidates proposed "
+                f"({'model + rules' if p['used_model'] else 'rules only'})"]
+    if name == "enforce":
+        lines = [f"  KEPT     {f['item']:<22} {f['presence']:<9} "
+                 f"[{f['cycle_relation']}] “{f['quote']}”" for f in p["kept"]]
+        lines += [f"  DROPPED  {d['reason']:<22} {str(d.get('item')):<22} “{d.get('quote')}”"
+                  for d in p["dropped"]]
+        if not p["dropped"]:
+            lines.append("  nothing dropped")
+        return lines
+    if name == "store":
+        lines = []
+        booking = p["appointment"]
+        if booking and not booking["booked"]:
+            lines.append(f"  appointment {booking['date']} is not after today "
+                         f"({p['today']}): not booked")
+        elif booking:
+            lines.append(f"  appointment booked for {booking['date']}")
+        lines.append(f"  {p['findings_stored']} findings and {p['reports_stored']} "
+                     f"clinician reports appended (append-only record)")
+        return lines
+    if name == "plan":
+        return ["  " + p["text"].replace("\n", "\n  ")]
+    if name == "verify":
+        return [f"  brief's own language: {len(p['problems'])} problems"
+                + "".join(f"\n  {x['reason']} in {x['section']}: {x['text']!r}"
+                          for x in p["problems"])]
+    if name == "render":
+        lines = []
+        if p["record_empty"]:
+            lines.append("NOTE: the record is empty. Nothing she has said is recorded "
+                         "yet, so every item shows as not mentioned.\n")
+        return lines + [p["brief"]]
+    return []
+
+
+def run(narrative: str, conn: sqlite3.Connection, today: date,
+        appointment: date | None = None, model: extract.Model | None = None,
+        use_default_model: bool = True, out: Out = print) -> int:
+    """The whole pipeline, printed. Exit code: 0 brief, 2 rule-urgent stop."""
+    result = pipeline(narrative, conn, today, appointment, model, use_default_model,
+                      on_event=printer(out))
+    if result["halted"]:
+        return 2
+    if result["warned"]:
         out("\n  Reminder: the urgent message above was shown first.")
     return 0
 
 
 def brief_out(conn: sqlite3.Connection, today: date, last_input: str | None,
               out: Out = print, first_stage: int = 1) -> int:
-    """Plan, verify and render from the record as it stands."""
-    stage(out, first_stage, "plan")
-    decision = agent.decide(agent.observe(conn, today, last_input=last_input))
-    out("  " + agent.show(decision).replace("\n", "\n  "))
-
-    stage(out, first_stage + 1, "verify")
-    record = store.brief(conn)
-    sections = [findings_section(record), count_section(record),
-                history_section(store.dismissal_counts(conn, today),
-                                store.encounters(conn, today))]
-    problems = verifier.check_brief(sections)
-    out(f"  brief's own language: {len(problems)} problems"
-        + "".join(f"\n  {p.reason} in {p.section}: {p.text!r}" for p in problems))
-
-    stage(out, first_stage + 2, "render")
-    if not record.substantiated():
-        out("NOTE: the record is empty. Nothing she has said is recorded yet, "
-            "so every item shows as not mentioned.\n")
-    out(generator.render(record, conn, as_of=today))
+    """Plan, verify and render from the record as it stands, printed."""
+    brief_stages(conn, today, last_input, printer(out), first=first_stage)
     return 0
 
 

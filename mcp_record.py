@@ -32,6 +32,7 @@ import generator
 import mcp_base
 import safety
 import store
+import views
 from mcp_base import Server
 from safety import Category
 
@@ -57,18 +58,12 @@ def _day(value: str | None) -> date:
     return date.fromisoformat(value) if value else date.today()
 
 
-def _finding(f) -> dict:
-    return {"item": f.item.value, "label": f.item.label, "source": f.item.source,
-            "presence": f.presence.value, "quote": f.source_quote,
-            "cycle_relation": f.cycle_relation.value}
-
-
 # --- read-only ---------------------------------------------------------------
 
 @server.tool("read_findings", "Every current finding: item, presence, her "
              "verbatim quote, cyclicity derived from her words.", read_only=True)
 def read_findings() -> dict:
-    return {"findings": [_finding(f) for f in store.brief(conn()).substantiated()]}
+    return {"findings": [views.finding(f) for f in store.brief(conn()).substantiated()]}
 
 
 @server.tool("read_encounters", "Her appointments and what she says clinicians "
@@ -77,10 +72,7 @@ def read_findings() -> dict:
                                    "this day (undated ones always); YYYY-MM-DD"}})
 def read_encounters(as_of: str | None = None) -> dict:
     encs = store.encounters(conn(), _day(as_of) if as_of else None)
-    return {"encounters": [
-        {"date": e.date or None, "date_given": bool(e.date), "clinician": e.clinician,
-         "raised": e.raised, "outcome": e.outcome, "examined": e.examined,
-         "imaging": e.imaging, "referred": e.referred} for e in encs]}
+    return {"encounters": [views.encounter(e) for e in encs]}
 
 
 @server.tool("read_cycles", "Her recorded period start dates.", read_only=True)
@@ -152,7 +144,7 @@ def append_narrative(narrative: str, candidates: list | None = None,
     for r in reports:
         store.add_clinician_report(c, None, r)
     return {"stored": True,
-            "findings": [_finding(f) for f in checked.findings],
+            "findings": [views.finding(f) for f in checked.findings],
             "dropped": [{"reason": d.reason,
                          "item": d.candidate.get("item") if isinstance(d.candidate, dict) else None,
                          "quote": d.candidate.get("quote") if isinstance(d.candidate, dict) else None,
