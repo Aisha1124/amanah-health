@@ -71,6 +71,30 @@ stage or condition claim. If she reports what a clinician said, that is
 encounter information. `safety.detect_report` routes it to the encounters
 table with the clinician named, never as a Finding.
 
+## The single gate: `generator._enforce`
+
+`generator.generate` is the path from narrative to brief, and every
+candidate on that path, from the model or the rules, goes through
+`_enforce`. Nothing reaches the brief any other way. `_enforce` is the
+whole safety claim, stated in two lines before the verifier runs:
+
+| Check | Drop reason |
+|---|---|
+| the item is exactly one of the twelve ids | `enforce.untracked` |
+| the quote is a **literal** substring of her narrative: same characters, case and spacing | `enforce.not_literal` |
+
+Whatever survives then goes through `verifier.verify`, checks (a) to (f)
+above. The literal check is stricter than the verifier's normalised match
+on purpose: a model that paraphrases or re-cases her words loses that
+finding. That costs recall, never safety. `python generator.py` shows a
+fabricated quote and an invented item being dropped.
+
+Negation in the rule extractor is **clause-scoped**: "no pain during sex,
+but the cramps are unbearable" yields one denial and one report. Only
+contrast words (but, however, although, though, whereas, except, لكن,
+بس) and semicolons split a clause. A comma does not, so "no pain,
+bloating or cramps" denies all three rather than reporting two.
+
 ## Suppression
 
 An injection does not have to add a false finding. It can tell the model to

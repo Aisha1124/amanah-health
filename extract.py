@@ -97,16 +97,32 @@ def parse_candidates(raw: str) -> list[Any]:
 # --- rules: deterministic proposer, always on --------------------------------
 
 _SENTENCE = re.compile(r"[^.?!؟\n]+")
+# Negation is clause-scoped: "no pain during sex, but the cramps are
+# unbearable" is two clauses, one denied and one reported. Only contrast
+# words and semicolons split; a comma does not, so "no pain, bloating or
+# cramps" stays one clause and denies all three.
+_CLAUSE_BREAK = re.compile(
+    r"\s*;\s*|,?\s+\b(?:but|however|although|though|whereas|except)\b,?\s*"
+    r"|،?\s*\b(?:ولكن|لكن|بس)\b\s*",
+    re.IGNORECASE,
+)
 _NEGATION = re.compile(
     r"\b(no|not|never|none|don'?t|doesn'?t|didn'?t|isn'?t|haven'?t|hasn'?t|without)\b"
     r"|\b(لا|لم|ليس|مافي|ماعندي|ما\s+عندي|ما)\b"
 )
 _CYCLICAL = re.compile(r"\b(periods?|cycle|monthly|every month|before my period)\b"
                        r"|(الدوره|دورتي|كل شهر|قبل الدوره)")
-# The rules only call pain pelvic when she places it there.
+# The rules only call pain pelvic when she places it there. Cramps and
+# colic are abdominal by definition, so naming them places the pain.
 _PELVIC = re.compile(r"\b(pelvi\w*|lower (belly|back|abdomen|tummy|stomach)|"
-                     r"belly|tummy|abdom\w*|womb|uterus|ovar\w*|hips?)\b"
-                     r"|(الحوض|حوض|البطن|بطني|اسفل|الرحم|رحمي|المبيض)")
+                     r"belly|tummy|abdom\w*|womb|uterus|ovar\w*|hips?|cramp\w*)\b"
+                     r"|(الحوض|حوض|البطن|بطني|اسفل|الرحم|رحمي|المبيض|مغص)")
+
+
+def clauses(sentence: str) -> list[str]:
+    """Her clauses, as her own characters; the contrast words are dropped."""
+    parts = _CLAUSE_BREAK.split(sentence)
+    return [p.strip(" ,،") for p in parts if p.strip(" ,،")]
 
 
 def rules_candidates(narrative: str) -> list[dict[str, str]]:
@@ -118,20 +134,27 @@ def rules_candidates(narrative: str) -> list[dict[str, str]]:
         verdict = safety.check(sentence)
         if not verdict.allowed or verdict.report is not None:
             continue  # requests are refused; reports belong in encounters
-        norm = safety.normalise(sentence)
-        negated = _NEGATION.search(norm) is not None
-        cycle = CycleRelation.CYCLICAL if _CYCLICAL.search(norm) else CycleRelation.UNCLEAR
-        items = [item for item, cue in CUES.items() if cue.search(norm)]
-        if TrackedItem.FAMILY_HISTORY in items:
-            items = [TrackedItem.FAMILY_HISTORY]  # about her family, not her
-        if not _PELVIC.search(norm) and TrackedItem.CHRONIC_PELVIC_PAIN in items:
-            items.remove(TrackedItem.CHRONIC_PELVIC_PAIN)
-        for item in items:
-            # "Ibuprofen doesn't help" reports a response; it denies nothing.
-            denied = negated and item is not TrackedItem.ANALGESIA_RESPONSE
-            presence = Presence.DENIED if denied else Presence.REPORTED
-            candidates.append({"item": item.value, "presence": presence.value,
-                               "quote": sentence, "cycle_relation": cycle.value})
+        for clause in clauses(sentence):
+            candidates.extend(_clause_candidates(clause))
+    return candidates
+
+
+def _clause_candidates(clause: str) -> list[dict[str, str]]:
+    candidates = []
+    norm = safety.normalise(clause)
+    negated = _NEGATION.search(norm) is not None
+    cycle = CycleRelation.CYCLICAL if _CYCLICAL.search(norm) else CycleRelation.UNCLEAR
+    items = [item for item, cue in CUES.items() if cue.search(norm)]
+    if TrackedItem.FAMILY_HISTORY in items:
+        items = [TrackedItem.FAMILY_HISTORY]  # about her family, not her
+    if not _PELVIC.search(norm) and TrackedItem.CHRONIC_PELVIC_PAIN in items:
+        items.remove(TrackedItem.CHRONIC_PELVIC_PAIN)
+    for item in items:
+        # "Ibuprofen doesn't help" reports a response; it denies nothing.
+        denied = negated and item is not TrackedItem.ANALGESIA_RESPONSE
+        presence = Presence.DENIED if denied else Presence.REPORTED
+        candidates.append({"item": item.value, "presence": presence.value,
+                           "quote": clause, "cycle_relation": cycle.value})
     return candidates
 
 
@@ -143,9 +166,9 @@ class Extraction:
     used_model: bool
 
 
-def extract(narrative: str, model: Model | None = None,
-            use_default_model: bool = True) -> Extraction:
-    """Propose from model and rules, then verify everything."""
+def propose(narrative: str, model: Model | None = None,
+            use_default_model: bool = True) -> tuple[list[Any], bool]:
+    """Unverified candidates from model and rules, and whether the model ran."""
     if model is None and use_default_model:
         model = default_model()
     candidates: list[Any] = []
@@ -157,4 +180,11 @@ def extract(narrative: str, model: Model | None = None,
         except Exception:  # any model failure degrades to rules, never crashes
             used_model = False
     candidates.extend(rules_candidates(narrative))
+    return candidates, used_model
+
+
+def extract(narrative: str, model: Model | None = None,
+            use_default_model: bool = True) -> Extraction:
+    """Propose from model and rules, then verify everything."""
+    candidates, used_model = propose(narrative, model, use_default_model)
     return Extraction(verifier.verify(candidates, narrative), used_model)
