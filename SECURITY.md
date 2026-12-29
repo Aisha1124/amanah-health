@@ -81,13 +81,29 @@ whole safety claim, stated in two lines before the verifier runs:
 | Check | Drop reason |
 |---|---|
 | the item is exactly one of the twelve ids | `enforce.untracked` |
-| the quote is a **literal** substring of her narrative: same characters, case and spacing | `enforce.not_literal` |
+| the quote is verbatim in her narrative, folding **only** the equivalences below | `enforce.not_literal` |
+
+Before comparing, `generator._fold` folds both her narrative and the
+quote, and nothing more:
+
+- Arabic: vowel marks (tashkeel) and tatweel removed; alef forms to bare
+  alef; ta marbuta to ha; alef maqsura to ya
+- Unicode NFKC, and a run of whitespace to one space
+- curly quotes to straight `'` and `"`; en and em dash to `-`;
+  non-breaking space to space; `…` to `...`
+
+Case stays strict, and so do the spaces between words: "myperiods" does
+not match "my periods". A model that paraphrases or re-cases her words
+still loses the finding. That costs recall, never safety.
+
+The quote kept is **her original characters**, sliced from the
+narrative, never the candidate's spelling. A quote typed without vowel
+marks or with straight apostrophes still shows in the brief exactly as
+she wrote it.
 
 Whatever survives then goes through `verifier.verify`, checks (a) to (f)
-above. The literal check is stricter than the verifier's normalised match
-on purpose: a model that paraphrases or re-cases her words loses that
-finding. That costs recall, never safety. `python generator.py` shows a
-fabricated quote and an invented item being dropped.
+above. `python generator.py` shows a fabricated quote and an invented
+item being dropped.
 
 Negation in the rule extractor is **clause-scoped**: "no pain during sex,
 but the cramps are unbearable and I cannot go to work" yields one denial

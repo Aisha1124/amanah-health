@@ -140,13 +140,18 @@ class Enforce(unittest.TestCase):
         self.assertEqual(self.reasons(cand("dysmenorrhoea", "my periods are agony")),
                          ["enforce.not_literal"])
 
-    def test_literal_means_literal(self):
-        # The verifier would match these normalised; _enforce does not.
-        for quote in ("my periods have hurt", "My  periods have hurt",
-                      "MY PERIODS HAVE HURT"):
+    def test_case_and_word_spacing_stay_strict(self):
+        # The verifier would match the re-cased ones; _enforce does not.
+        for quote in ("my periods have hurt", "MY PERIODS HAVE HURT",
+                      "Myperiods have hurt", "My periods havehurt",
+                      "My periods have been hurting"):
             with self.subTest(quote=quote):
                 self.assertEqual(self.reasons(cand("dysmenorrhoea", quote)),
                                  ["enforce.not_literal"])
+
+    def test_a_run_of_spaces_is_one_space(self):
+        self.assertEqual(self.reasons(cand("dysmenorrhoea", "My  periods have hurt")),
+                         [])
 
     def test_untracked_item_dropped(self):
         for item in ("stage", "diagnosis", "risk_score", "Dysmenorrhoea", None, 7):
@@ -207,7 +212,94 @@ class Enforce(unittest.TestCase):
                   for n in ast.walk(fn) if isinstance(n, ast.Call)
                   and isinstance(n.func, (ast.Attribute, ast.Name))}
         self.assertLessEqual(called, {"get", "isinstance", "append", "strip",
-                                      "Dropped", "verify", "Verification", "tuple"})
+                                      "Dropped", "verify", "Verification", "tuple",
+                                      "_her_words"})
+
+
+def kept(narrative, item, quote):
+    """The quote _enforce keeps for this candidate, or None if dropped."""
+    found = generator._enforce([cand(item, quote)], narrative).findings
+    return found[0].source_quote if found else None
+
+
+class Folding(unittest.TestCase):
+    """Only the listed equivalences fold. Her original is what is stored."""
+
+    WITH_MARKS = "أَعَانِي مِنْ أَلَمٍ شَدِيدٍ فِي الدَّوْرَةِ"
+    WITHOUT_MARKS = "أعاني من ألم شديد في الدورة"
+
+    def test_arabic_matches_with_and_without_diacritics(self):
+        self.assertEqual(kept(self.WITH_MARKS, "dysmenorrhoea", self.WITHOUT_MARKS),
+                         self.WITH_MARKS)
+        self.assertEqual(kept(self.WITHOUT_MARKS, "dysmenorrhoea", self.WITH_MARKS),
+                         self.WITHOUT_MARKS)
+
+    def test_arabic_letter_variants_and_tatweel(self):
+        her = "إنني أعاني من ألم شديد في الدورة"
+        for quote in ("انني اعاني من الم شديد في الدوره",   # bare alef, ha
+                      "إنني أعانـــي من ألم شديد في الدورة",  # tatweel
+                      "إنني أعاني من ألم شديد في الدورة"):    # extra space
+            with self.subTest(quote=quote):
+                self.assertEqual(kept(her, "dysmenorrhoea", quote), her)
+        self.assertEqual(kept("عندي ألم في الحوض كل يوم وفي ليلى",
+                              "chronic_pelvic_pain", "عندي الم في الحوض كل يوم"),
+                         "عندي ألم في الحوض كل يوم")
+        self.assertEqual(generator._fold("ليلى")[0], "ليلي")
+
+    def test_curly_apostrophe_narrative_matches_straight_quote(self):
+        her = "I can’t go to work when my period comes"
+        self.assertEqual(kept(her, "dysmenorrhoea",
+                              "I can't go to work when my period comes"), her)
+
+    def test_straight_narrative_matches_curly_quote(self):
+        her = 'My periods are "unbearable" every month'
+        self.assertEqual(kept(her, "dysmenorrhoea",
+                              "My periods are “unbearable” every month"), her)
+
+    def test_dashes_spaces_and_ellipsis(self):
+        cases = [
+            ("My periods hurt — every month", "My periods hurt - every month"),
+            ("My periods hurt – every month", "My periods hurt - every month"),
+            ("My periods hurt every month", "My periods hurt every month"),
+            ("My periods hurt… every month", "My periods hurt... every month"),
+        ]
+        for her, quote in cases:
+            with self.subTest(her=her):
+                self.assertEqual(kept(her, "dysmenorrhoea", quote), her)
+
+    def test_nfkc_compatibility_forms(self):
+        her = "My periods hurt every month"
+        self.assertEqual(kept(her, "dysmenorrhoea",
+                              "My ｐｅｒｉｏｄｓ hurt every month"), her)
+        decomposed = "At the café my periods hurt every month".replace("é", "é")
+        self.assertEqual(kept(decomposed, "dysmenorrhoea",
+                              "At the café my periods hurt every month"), decomposed)
+
+    def test_stored_quote_is_her_exact_slice(self):
+        her = "Honestly… I can’t go to work when my period comes — every month."
+        quote = "I can't go to work when my period comes - every month"
+        stored = kept(her, "dysmenorrhoea", quote)
+        self.assertEqual(stored, "I can’t go to work when my period comes — every month")
+        self.assertIn(stored, her)
+
+    def test_slice_keeps_her_last_vowel_mark(self):
+        her = "عندي ألمٌ في الدورةِ"
+        stored = kept(her, "dysmenorrhoea", "عندي الم في الدوره")
+        self.assertEqual(stored, her)
+
+    def test_paraphrase_still_drops(self):
+        her = "I can’t go to work when my period comes"
+        for quote in ("I cannot go to work when my period comes",
+                      "I can't go to work during my period",
+                      "i can't go to work when my period comes"):
+            with self.subTest(quote=quote):
+                self.assertIsNone(kept(her, "dysmenorrhoea", quote))
+
+    def test_unlisted_arabic_letters_stay_strict(self):
+        # Only alef forms, ta marbuta and alef maqsura fold.
+        self.assertIsNone(kept("عندي ألم في الدورة", "dysmenorrhoea",
+                               "عندي ألم في الدوره ؤ"))
+        self.assertNotEqual(generator._fold("ؤ")[0], generator._fold("و")[0])
 
 
 class Render(unittest.TestCase):

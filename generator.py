@@ -6,14 +6,21 @@
     │  Every candidate, from the model or the rules, passes through    │
     │  _enforce() and nothing else reaches the brief. It DROPS:        │
     │    enforce.untracked    item is not one of the twelve ids        │
-    │    enforce.not_literal  quote is not literally in her narrative  │
+    │    enforce.not_literal  quote is not in her narrative, after     │
+    │                         folding ONLY the equivalences in _fold   │
     │  and then runs verifier.verify on what is left (quarantine,      │
     │  on-item, clinical-claim checks). No language model inside.      │
     └──────────────────────────────────────────────────────────────────┘
 
-The literal check here is deliberately stricter than the verifier's
-normalised match: same characters, same case, same spacing. A model that
-paraphrases her loses the finding. That costs recall, never safety.
+The check is stricter than the verifier's normalised match. _fold folds
+only what does not change her words: Arabic vowel marks and letter
+variants, Unicode compatibility forms, typographic punctuation, runs of
+whitespace. Case stays strict and so do the spaces between words, so a
+model that paraphrases her, or re-cases her, still loses the finding.
+That costs recall, never safety.
+
+The brief stores her ORIGINAL characters: the quote kept is sliced from
+her narrative, never the candidate's spelling of it.
 
     python generator.py    # shows a fabricated finding being dropped
 """
@@ -22,6 +29,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,8 +50,69 @@ TRACKED_IDS = frozenset(item.value for item in TrackedItem)
 #  THE SAFETY CLAIM
 # ============================================================================
 
+# The ONLY equivalences folded before the verbatim check. Nothing else is:
+# not case, not spaces between words, not spelling.
+_TASHKEEL = frozenset(chr(c) for c in (*range(0x064B, 0x0660), 0x0670,
+                                       *range(0x06D6, 0x06EE)))
+_TATWEEL = "ـ"
+_FOLD = str.maketrans({
+    "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا",  # alef forms -> bare alef
+    "ة": "ه",                                # ta marbuta -> ha
+    "ى": "ي",                                # alef maqsura -> ya
+    "‘": "'", "’": "'", "‚": "'", "‛": "'",  # curly single quotes
+    "“": '"', "”": '"', "„": '"', "‟": '"',  # curly double quotes
+    "–": "-", "—": "-",                      # en dash, em dash
+    " ": " ",                           # non-breaking space
+    "…": "...",                              # ellipsis
+})
+
+
+def _fold(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Folded text, and for each folded character its span in `text`.
+
+    Works a base character plus its combining marks at a time, so NFKC
+    sees whole letters and a slice never cuts a vowel mark off its letter.
+    """
+    out: list[str] = []
+    spans: list[tuple[int, int]] = []
+    i = 0
+    while i < len(text):
+        j = i + 1
+        while j < len(text) and unicodedata.combining(text[j]):
+            j += 1
+        cluster = unicodedata.normalize("NFKC", text[i:j])
+        for ch in cluster.translate(_FOLD):
+            if ch in _TASHKEEL or ch == _TATWEEL:
+                continue
+            if ch.isspace():
+                if out and out[-1] == " ":
+                    spans[-1] = (spans[-1][0], j)
+                    continue
+                ch = " "
+            out.append(ch)
+            spans.append((i, j))
+        i = j
+    return "".join(out), spans
+
+
+def _her_words(quote: str, narrative: str) -> str | None:
+    """The part of HER narrative the quote matches once folded, or None."""
+    needle = _fold(quote)[0].strip()
+    if not needle:
+        return None
+    hay, spans = _fold(narrative)
+    at = hay.find(needle)
+    if at < 0:
+        return None
+    return narrative[spans[at][0]:spans[at + len(needle) - 1][1]]
+
+
 def _enforce(candidates: list[Any], narrative: str) -> Verification:
-    """Drop any untracked item and any quote not literally in her narrative."""
+    """Drop any untracked item and any quote not verbatim in her narrative.
+
+    "Verbatim" folds only what _fold folds. The quote kept is HER original
+    characters, sliced from the narrative, never the candidate's spelling.
+    """
     passed: list[Any] = []
     dropped: list[Dropped] = []
     for c in candidates:
@@ -53,11 +122,12 @@ def _enforce(candidates: list[Any], narrative: str) -> Verification:
         if item not in TRACKED_IDS:
             dropped.append(Dropped(c, "enforce.untracked"))
             continue
-        if not isinstance(quote, str) or not quote.strip() or quote not in narrative:
+        original = _her_words(quote, narrative) if isinstance(quote, str) else None
+        if original is None:
             dropped.append(Dropped(c, "enforce.not_literal"))
             continue
 
-        passed.append(c)
+        passed.append({**c, "quote": original})
 
     checked = verifier.verify(passed, narrative)
     return Verification(checked.findings, tuple(dropped) + checked.dropped)
