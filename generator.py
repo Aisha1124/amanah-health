@@ -96,7 +96,8 @@ if __name__ == "__main__":
     import os
     import tempfile
 
-    NARRATIVE = ("No pain during sex, but the cramps are unbearable. "
+    NARRATIVE = ("No pain during sex, but the cramps are unbearable and I "
+                 "cannot go to work. "
                  "My periods have hurt every month since I was 14.")
 
     def stand_in(messages):

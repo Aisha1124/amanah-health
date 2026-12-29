@@ -24,7 +24,7 @@ from typing import Any, Callable
 import safety
 import verifier
 from schema import CycleRelation, Presence, TrackedItem
-from verifier import CUES, Verification
+from verifier import Verification
 
 Model = Callable[[list[dict[str, str]]], str]
 
@@ -110,13 +110,6 @@ _NEGATION = re.compile(
     r"\b(no|not|never|none|don'?t|doesn'?t|didn'?t|isn'?t|haven'?t|hasn'?t|without)\b"
     r"|\b(لا|لم|ليس|مافي|ماعندي|ما\s+عندي|ما)\b"
 )
-_CYCLICAL = re.compile(r"\b(periods?|cycle|monthly|every month|before my period)\b"
-                       r"|(الدوره|دورتي|كل شهر|قبل الدوره)")
-# The rules only call pain pelvic when she places it there. Cramps and
-# colic are abdominal by definition, so naming them places the pain.
-_PELVIC = re.compile(r"\b(pelvi\w*|lower (belly|back|abdomen|tummy|stomach)|"
-                     r"belly|tummy|abdom\w*|womb|uterus|ovar\w*|hips?|cramp\w*)\b"
-                     r"|(الحوض|حوض|البطن|بطني|اسفل|الرحم|رحمي|المبيض|مغص)")
 
 
 def clauses(sentence: str) -> list[str]:
@@ -142,13 +135,15 @@ def rules_candidates(narrative: str) -> list[dict[str, str]]:
 def _clause_candidates(clause: str) -> list[dict[str, str]]:
     candidates = []
     norm = safety.normalise(clause)
-    negated = _NEGATION.search(norm) is not None
-    cycle = CycleRelation.CYCLICAL if _CYCLICAL.search(norm) else CycleRelation.UNCLEAR
-    items = [item for item, cue in CUES.items() if cue.search(norm)]
+    # "I can't go to work", "it never goes away": the negation belongs to
+    # the work or the persistence, not to the symptom. It denies nothing.
+    symptom_words = verifier.PERSISTENT.sub(" ", verifier.DAILY_LIFE.sub(" ", norm))
+    negated = _NEGATION.search(symptom_words) is not None
+    cycle = (CycleRelation.CYCLICAL if verifier.CYCLICAL.search(norm)
+             else CycleRelation.UNCLEAR)
+    items = [item for item in TrackedItem if verifier.on_item(item, norm)]
     if TrackedItem.FAMILY_HISTORY in items:
         items = [TrackedItem.FAMILY_HISTORY]  # about her family, not her
-    if not _PELVIC.search(norm) and TrackedItem.CHRONIC_PELVIC_PAIN in items:
-        items.remove(TrackedItem.CHRONIC_PELVIC_PAIN)
     for item in items:
         # "Ibuprofen doesn't help" reports a response; it denies nothing.
         denied = negated and item is not TrackedItem.ANALGESIA_RESPONSE

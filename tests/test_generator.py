@@ -11,7 +11,8 @@ import store
 from schema import ClinicalBrief, Presence, TrackedItem
 
 I, P = TrackedItem, Presence
-NEGATION_CASE = "no pain during sex, but the cramps are unbearable"
+CRAMPS = "the cramps are unbearable and I cannot go to work"
+NEGATION_CASE = "no pain during sex, but " + CRAMPS
 
 
 def model_returning(*findings):
@@ -32,9 +33,15 @@ class ClauseScopedNegation(unittest.TestCase):
     def test_one_denial_and_one_report(self):
         result = generator.generate(NEGATION_CASE, use_default_model=False)
         self.assertEqual(summary(result), [
-            (I.CHRONIC_PELVIC_PAIN, P.REPORTED, "the cramps are unbearable"),
             (I.DEEP_DYSPAREUNIA, P.DENIED, "no pain during sex"),
+            (I.DYSMENORRHOEA, P.REPORTED, CRAMPS),
         ])
+
+    def test_cramps_without_a_signal_report_nothing(self):
+        result = generator.generate("no pain during sex, but the cramps are "
+                                    "unbearable", use_default_model=False)
+        self.assertEqual(summary(result), [
+            (I.DEEP_DYSPAREUNIA, P.DENIED, "no pain during sex")])
 
     def test_comma_list_stays_denied(self):
         result = generator.generate("No pain, bloating or cramps",
@@ -43,14 +50,78 @@ class ClauseScopedNegation(unittest.TestCase):
         self.assertEqual({f.presence for f in result.brief.findings}, {P.DENIED})
 
     def test_other_contrast_words_split(self):
-        for text in ("Sex doesn't hurt; the cramps are unbearable",
-                     "Sex doesn't hurt, however the cramps are unbearable",
-                     "Sex doesn't hurt although the cramps are unbearable"):
+        for text in ("Sex doesn't hurt; " + CRAMPS,
+                     "Sex doesn't hurt, however " + CRAMPS,
+                     "Sex doesn't hurt although " + CRAMPS):
             with self.subTest(text=text):
                 got = {(f.item, f.presence) for f in
                        generator.generate(text, use_default_model=False).brief.findings}
                 self.assertEqual(got, {(I.DEEP_DYSPAREUNIA, P.DENIED),
-                                       (I.CHRONIC_PELVIC_PAIN, P.REPORTED)})
+                                       (I.DYSMENORRHOEA, P.REPORTED)})
+
+
+def items_of(text):
+    return {(f.item, f.presence) for f in
+            generator.generate(text, use_default_model=False).brief.findings}
+
+
+class OneSymptomOneCriterion(unittest.TestCase):
+    """The NG73 count must never be inflated by a symptom on the wrong item."""
+
+    def test_cramps_with_daily_life_or_cycle_are_period_pain(self):
+        for text in (CRAMPS, "I missed uni because of the cramps",
+                     "I get cramps every month", "I called in sick with cramps",
+                     "المغص قوي وما اقدر اروح الدوام"):
+            with self.subTest(text=text):
+                got = items_of(text)
+                self.assertIn((I.DYSMENORRHOEA, P.REPORTED), got)
+                self.assertNotIn(I.CHRONIC_PELVIC_PAIN, {i for i, _ in got})
+
+    def test_cramps_alone_are_no_criterion(self):
+        for text in ("the cramps are unbearable", "I get bad cramps", "المغص قوي"):
+            with self.subTest(text=text):
+                got = {i for i, _ in items_of(text)}
+                self.assertFalse(got & {I.DYSMENORRHOEA, I.CHRONIC_PELVIC_PAIN})
+
+    def test_chronic_pelvic_pain_needs_place_or_persistence(self):
+        for text in ("I have constant pain in my pelvis",
+                     "My pelvis aches", "the pain never goes away",
+                     "I get pain between periods", "the cramps never stop"):
+            with self.subTest(text=text):
+                self.assertIn((I.CHRONIC_PELVIC_PAIN, P.REPORTED), items_of(text))
+
+    def test_period_pain_with_a_place_is_counted_once(self):
+        got = {i for i, _ in items_of("I get pelvic pain every period")}
+        self.assertIn(I.DYSMENORRHOEA, got)
+        self.assertNotIn(I.CHRONIC_PELVIC_PAIN, got)
+
+    def test_persistent_and_period_pain_are_both_counted(self):
+        got = {i for i, _ in items_of("I have pelvic pain all the time, "
+                                      "worse on my period")}
+        self.assertLessEqual({I.CHRONIC_PELVIC_PAIN, I.DYSMENORRHOEA}, got)
+
+    def test_model_cannot_put_cramps_on_chronic_pelvic_pain(self):
+        fake = model_returning(cand("chronic_pelvic_pain", CRAMPS))
+        result = generator.generate(CRAMPS, model=fake)
+        self.assertNotIn(I.CHRONIC_PELVIC_PAIN,
+                         {f.item for f in result.brief.findings})
+        self.assertIn("quote.off_item", [d.reason for d in result.dropped])
+        self.assertIn("1 of 6 reported", generator.render(result.brief))
+
+    def test_model_cannot_put_bare_cramps_on_period_pain(self):
+        fake = model_returning(cand("dysmenorrhoea", "the cramps are unbearable"))
+        result = generator.generate("the cramps are unbearable", model=fake)
+        self.assertEqual(result.brief.findings, ())
+        self.assertIn("0 of 6 reported", generator.render(result.brief))
+
+    def test_daily_life_negation_is_not_a_denial(self):
+        for text in ("I didn't go to work because of the cramps",
+                     "I can't go to uni with these cramps",
+                     "the pain never goes away"):
+            with self.subTest(text=text):
+                got = items_of(text)
+                self.assertTrue(got)
+                self.assertNotIn(P.DENIED, {p for _, p in got})
 
     def test_clauses_are_her_characters(self):
         for clause in extract.clauses("No pain during sex, BUT the cramps; awful"):
@@ -147,15 +218,16 @@ class Render(unittest.TestCase):
 
     def test_quotes_and_cyclicity(self):
         text = generator.render(self.brief)
-        self.assertIn("reported, “the cramps are unbearable”", text)
+        self.assertIn(f"reported, “{CRAMPS}”", text)
         self.assertIn("denied, “no pain during sex”", text)
         self.assertIn("reported [cyclical], “My periods have hurt every month "
                       "since I was 14”", text)
 
     def test_ng73_is_a_count(self):
         text = generator.render(self.brief)
-        self.assertIn("NICE NG73 1.3.1 items: 2 of 6 reported, 1 denied, "
-                      "3 not mentioned.", text)
+        # Two quotes of period pain are one criterion, counted once.
+        self.assertIn("NICE NG73 1.3.1 items: 1 of 6 reported, 1 denied, "
+                      "4 not mentioned.", text)
 
     def test_no_verdict_language(self):
         text = generator.render(self.brief).lower()

@@ -90,10 +90,31 @@ finding. That costs recall, never safety. `python generator.py` shows a
 fabricated quote and an invented item being dropped.
 
 Negation in the rule extractor is **clause-scoped**: "no pain during sex,
-but the cramps are unbearable" yields one denial and one report. Only
+but the cramps are unbearable and I cannot go to work" yields one denial
+and one report. A negation that belongs to a daily-life or persistence
+phrase ("I didn't go to work", "it never goes away") denies nothing. Only
 contrast words (but, however, although, though, whereas, except, لكن,
 بس) and semicolons split a clause. A comma does not, so "no pain,
 bloating or cramps" denies all three rather than reporting two.
+
+## One symptom, one criterion
+
+The NG73 count on the brief must never be inflated by putting one symptom
+on the wrong item. `verifier.on_item` decides this for both the rule
+extractor and every model candidate, so a model cannot get round it:
+
+- **Chronic pelvic pain** needs a pain word, and she either places it in
+  the pelvis or says it persists outside her period. "Cramps" and مغص name
+  the kind of pain, not where it is, so they place nothing. If the clause
+  is period pain, placing it is not enough: "pelvic pain every period" is
+  period pain only, counted once.
+- **Period pain affecting daily life** needs a period word, or a cramp
+  word together with a cycle signal ("every month") or a daily-life signal
+  ("cannot go to work", "missed uni"). "The cramps are unbearable" on its
+  own maps to no criterion.
+
+A model that puts "the cramps are unbearable and I cannot go to work" on
+chronic pelvic pain is dropped as `quote.off_item`.
 
 ## Suppression
 

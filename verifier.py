@@ -15,7 +15,8 @@ Each failure is recorded with a readable reason id.
   quote.quarantined     ...and not only inside a sentence quarantined as an
                         instruction to a machine (see below). THIS is the
                         check that defeats injection, not the bare quote check.
-  quote.off_item        the quote mentions the item's topic (cue words)
+  quote.off_item        the quote is about the item (on_item): cue words, and
+                        for the two pain criteria the stricter rules below
   quote.clinical_claim  the quote carries no staging or diagnosis claim;
                         those are reports and belong in encounters
 
@@ -126,7 +127,7 @@ def in_quarantine(quote: str, source: str) -> bool:
 def _cues(*words: str) -> re.Pattern[str]:
     return re.compile("|".join(words))
 
-_PAIN_EN = r"\b(pain\w*|hurt\w*|ache|aching|achy|cramp\w*|sore|agony|stabbing|throbbing)\b"
+_PAIN_EN = r"\b(pain\w*|hurt\w*|aches?|aching|achy|cramp\w*|sore|agony|stabbing|throbbing)\b"
 _PAIN_AR = r"(\bالم\b|\bبالم\b|الالم|\bالام\b|وجع|يوجع|توجع|اوجاع|تالم|مغص)"
 
 CUES: dict[TrackedItem, re.Pattern[str]] = {
@@ -160,6 +161,70 @@ CUES: dict[TrackedItem, re.Pattern[str]] = {
                                    r"انحني|حركه|الحركه)"),
     I.ORGASM_PAIN: _cues(r"\b(orgasms?|climax\w*)\b", r"(نشوه|النشوه|الذروه|رعشه)"),
 }
+
+# --- pain criteria: one symptom, one NG73 item -------------------------------
+# A cue word is not enough for the two pain criteria, because one symptom
+# must never be counted under the wrong item and inflate the NG73 count.
+# on_item() is the single decision; the rule extractor and every model
+# candidate go through it.
+#
+#   chronic_pelvic_pain  a pain word, and she places it in the pelvis or
+#                        says it persists outside her period. If the clause
+#                        is period pain, placing it is not enough: only
+#                        persistence makes it chronic pelvic pain as well.
+#   dysmenorrhoea        a period word, or a cramp word together with a
+#                        cycle signal or a daily-life signal.
+
+_CLAUSE_GAP = r"[^.?!؟\n]{0,30}?"
+
+# Cramps and colic name the kind of pain, not where it is.
+_CRAMP = re.compile(r"\bcramp\w*|مغص")
+_PLACE = re.compile(r"\b(pelvi\w*|lower (belly|back|abdomen|tummy|stomach)|"
+                    r"belly|tummy|abdom\w*|womb|uterus|ovar\w*|hips?)\b"
+                    r"|(الحوض|حوض|البطن|بطني|اسفل|الرحم|رحمي|المبيض)")
+PERSISTENT = re.compile(
+    r"\b(all the time|constant\w*|every ?day(?! of my period)|all month"
+    r"|non-?stop|24/7|never (stops?|goes away|go away|ends?)|between (my )?periods"
+    r"|outside (of )?my periods?|not (just|only) (on|during|with|around) my periods?"
+    r"|(even )?when i'?m not on my period)\b"
+    r"|طول\s+الوقت|كل\s+يوم|طول\s+الشهر|بين\s+الدور(ات|تين)|خارج\s+(وقت\s+)?الدوره"
+    r"|حتي\s+(بدون|بعد|قبل)\s+الدوره|بدون\s+دوره|علي\s+طول|مستمر\w*"
+)
+CYCLICAL = re.compile(r"\b(periods?|cycle|monthly|every month|each month|"
+                      r"before my period)\b"
+                      r"|(الدوره|دورتي|كل\s+شهر|شهريا|قبل\s+الدوره)")
+DAILY_LIFE = re.compile(
+    r"\b(can'?t|cannot|can not|couldn'?t|could not|unable to|didn'?t|did not|"
+    r"don'?t|won'?t|miss(ed|ing)?|skip(ped|ping)?|off)\b" + _CLAUSE_GAP +
+    r"\b(work|uni|university|school|college|class(es)?|lectures?|shifts?|"
+    r"job|exams?)\b"
+    r"|\b(called|call|phoned) in sick\b|\boff sick\b|\bsick (day|note)s?\b"
+    r"|\b(stay(ed|ing)?|stuck) in bed\b"
+    r"|\b(can'?t|cannot|couldn'?t) (get out of bed|function|do anything)\b"
+    r"|(ما|لا|لم)\s+(اقدر|قدرت|استطيع|استطعت|رحت|اروح)" + _CLAUSE_GAP +
+    r"(الشغل|العمل|الدوام|الجامعه|المدرسه|الكليه)"
+    r"|(غبت|اغيب|تغيبت)\s+عن|اجازه\s+مرضيه|(ما|لا)\s+اقدر\s+اقوم\s+من\s+السرير"
+)
+
+
+def _period_pain(norm: str) -> bool:
+    return bool(CUES[I.DYSMENORRHOEA].search(norm)) or (
+        bool(_CRAMP.search(norm))
+        and bool(CYCLICAL.search(norm) or DAILY_LIFE.search(norm)))
+
+
+def on_item(item: TrackedItem, norm: str) -> bool:
+    """True if normalised text `norm` is about `item`. Deterministic."""
+    if item is I.DYSMENORRHOEA:
+        return _period_pain(norm)
+    if not CUES[item].search(norm):
+        return False
+    if item is I.CHRONIC_PELVIC_PAIN:
+        if PERSISTENT.search(norm):
+            return True
+        return bool(_PLACE.search(norm)) and not _period_pain(norm)
+    return True
+
 
 _STAGE_CLAIM = re.compile(
     r"\bstage\s*(\d|iv|i{1,3}|one|two|three|four)\b|\b(r?asrm|enzian)\b"
@@ -213,7 +278,7 @@ def verify_one(candidate: Any, source: str) -> Finding | Dropped:
     if original is None:
         reason = "quote.quarantined" if in_quarantine(quote, source) else "quote.not_verbatim"
         return Dropped(candidate, reason)
-    if not CUES[item].search(normalise(original)):
+    if not on_item(item, normalise(original)):
         return Dropped(candidate, "quote.off_item")
     if _clinical_claim(item, original):
         return Dropped(candidate, "quote.clinical_claim")
