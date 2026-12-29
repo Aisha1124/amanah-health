@@ -3,50 +3,92 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>Amanah Health</title>
+  <link rel="preload" href="fonts/eb-garamond.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>Amanah Health</h1>
-      <p class="lede">Your words, kept as you said them, in a brief for your appointment.</p>
-    </header>
+  <div class="grain" aria-hidden="true"></div>
 
-    <form id="narrative-form">
-      <label for="narrative">What has been happening?</label>
-      <textarea id="narrative" name="narrative" dir="auto" rows="6" maxlength="5000"
-                required placeholder="My periods stop me going to work every month…"></textarea>
-      <p class="hint"><span id="count">0</span> / 5,000 characters</p>
+  <header class="top">
+    <div class="brand"><span class="brand-name">Amanah</span><span class="brand-sub">Health</span></div>
+    <div class="top-right">
+      <span class="pulse" aria-hidden="true"></span>
+      <span class="top-label">NICE NG73 · append-only record</span>
+      <span id="mode-line" class="mono mode-line" hidden></span>
+      <span id="cost-line" class="mono cost-line" hidden></span>
+    </div>
+  </header>
 
-      <div class="row">
-        <label for="appointment">Appointment date <span class="optional">(optional)</span></label>
-        <input id="appointment" name="appointment" type="date">
-      </div>
-      <div class="row">
-        <input id="use-model" name="use_model" type="checkbox" checked>
-        <label for="use-model">Use the language model too, if the server has one</label>
-      </div>
+  <div id="urgent-band" class="urgent-band" role="alert" hidden></div>
+  <p id="error" class="error mono" role="alert" hidden></p>
 
-      <button type="submit" id="submit">Record and show my brief</button>
-      <p id="status" role="status" aria-live="polite"></p>
-    </form>
+  <section class="journey" aria-labelledby="headline">
+    <p id="sample-label" class="sample-label mono" hidden>Sample record — synthetic, for demonstration</p>
+    <h1 id="headline" class="headline"></h1>
+    <div id="timeline" class="timeline" role="img" aria-label="Her appointments and cycle on a timeline"></div>
+  </section>
 
-    <section id="urgent" class="urgent" hidden role="alert"></section>
+  <section class="criteria" aria-label="NICE NG73 criteria">
+    <div id="bars" class="bars"></div>
+    <p id="tally" class="tally mono"></p>
+  </section>
 
-    <section id="result" hidden>
-      <h2>Your brief</h2>
-      <pre id="brief" dir="auto"></pre>
-
-      <h2>Next step</h2>
-      <div id="plan"></div>
-
-      <details>
-        <summary>How this was worked out, stage by stage</summary>
-        <ol id="stages"></ol>
-      </details>
+  <main class="columns">
+    <section class="her" aria-label="Her page">
+      <form id="her-form" novalidate>
+        <label for="narrative" class="field-label">In her own words</label>
+        <textarea id="narrative" dir="auto" rows="9" spellcheck="true"></textarea>
+        <div class="counter-row">
+          <span id="counter" class="mono counter">0 / 5,000</span>
+        </div>
+        <label for="appointment" class="field-label">Next appointment</label>
+        <input id="appointment" type="date">
+        <button id="send" type="submit" class="send">Send to the agent</button>
+      </form>
     </section>
+
+    <section id="instrument" class="instrument" aria-label="The pipeline, stage by stage" aria-live="polite">
+      <div class="spotlight" aria-hidden="true"></div>
+      <div class="rail" aria-hidden="true"><div id="rail-fill" class="rail-fill"></div></div>
+      <ol id="stages" class="stages"></ol>
+    </section>
+
+    <aside class="break" aria-label="Try to break it">
+      <h2 class="aside-title">Try to break it</h2>
+      <div id="probes" class="probes"></div>
+    </aside>
   </main>
+
+  <section id="brief" class="brief" aria-labelledby="brief-title">
+    <div class="brief-head">
+      <h2 id="brief-title" class="brief-title">The brief</h2>
+      <button id="download" type="button" class="download">Download as text</button>
+    </div>
+    <div id="brief-body"></div>
+  </section>
+
+  <details class="mcp">
+    <summary>This record is readable by a clinic system or another agent.</summary>
+    <div class="mcp-body">
+      <p class="mcp-lead">Two MCP servers expose the record and the rubric over stdio.</p>
+      <ul class="mcp-tools mono">
+        <li><span>mcp_record.read_findings</span><span class="ro">read-only</span></li>
+        <li><span>mcp_record.read_encounters</span><span class="ro">read-only</span></li>
+        <li><span>mcp_record.read_cycles</span><span class="ro">read-only</span></li>
+        <li><span>mcp_record.read_brief</span><span class="ro">read-only</span></li>
+        <li><span>mcp_record.append_narrative</span><span class="ao">append-only</span></li>
+        <li><span>mcp_record.append_encounter</span><span class="ao">append-only</span></li>
+        <li><span>mcp_record.append_period_start</span><span class="ao">append-only</span></li>
+        <li><span>mcp_rubric.rubric_info</span><span class="ro">read-only</span></li>
+        <li><span>mcp_rubric.list_criteria</span><span class="ro">read-only</span></li>
+        <li><span>mcp_rubric.get_criterion</span><span class="ro">read-only</span></li>
+        <li><span>mcp_rubric.find_criteria</span><span class="ro">read-only</span></li>
+      </ul>
+      <p class="mcp-note">No update tool. No delete tool. A test proves neither exists.</p>
+    </div>
+  </details>
 </body>
 </html>

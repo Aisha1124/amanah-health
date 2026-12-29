@@ -208,25 +208,33 @@ class Extraction:
     used_model: bool
 
 
-def propose(narrative: str, model: Model | None = None,
-            use_default_model: bool = True) -> tuple[list[Any], bool]:
-    """Unverified candidates from model and rules, and whether the model ran.
+def propose_split(narrative: str, model: Model | None = None,
+                  use_default_model: bool = True) -> tuple[list[Any], list[Any], bool]:
+    """(model candidates, rule candidates, whether the model ran), unverified.
 
     A single line break in her narrative is a space (safety.unwrap).
     """
     narrative = safety.unwrap(narrative)
     if model is None and use_default_model:
         model = default_model()
-    candidates: list[Any] = []
+    from_model: list[Any] = []
     used_model = False
     if model is not None:
         try:
-            candidates.extend(parse_candidates(model(build_messages(narrative))))
+            from_model = parse_candidates(model(build_messages(narrative)))
             used_model = True
         except Exception:  # any model failure degrades to rules, never crashes
             used_model = False
-    candidates.extend(rules_candidates(narrative))
-    return candidates, used_model
+    return from_model, rules_candidates(narrative), used_model
+
+
+def propose(narrative: str, model: Model | None = None,
+            use_default_model: bool = True) -> tuple[list[Any], bool]:
+    """Unverified candidates from model and rules, pooled, and whether the
+    model ran. The rules always run, so a silenced model hides nothing."""
+    from_model, from_rules, used_model = propose_split(narrative, model,
+                                                       use_default_model)
+    return from_model + from_rules, used_model
 
 
 def extract(narrative: str, model: Model | None = None,

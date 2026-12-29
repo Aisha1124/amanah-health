@@ -128,6 +128,22 @@ def _nothing(kind: str, payload: dict) -> None:
     pass
 
 
+def cost_summary(usages: list[extract.Usage]) -> dict:
+    """Tokens and USD for these calls, read from the API responses."""
+    prompt = sum(u.prompt_tokens for u in usages)
+    completion = sum(u.completion_tokens for u in usages)
+    return {"calls": len(usages), "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "usd": round(prompt * PRICE_INPUT + completion * PRICE_OUTPUT, 8),
+            "unreported": sum(1 for u in usages if not u.reported)}
+
+
+def _verdict(v) -> dict | None:
+    if v is None:
+        return None
+    return {"category": v.category.value if v.category else None, "rule": v.rule}
+
+
 def _begin(on_event: Event, n: int, name: str) -> None:
     LAST_STAGE[0] = name
     on_event("begin", {"n": n, "name": name})
@@ -144,10 +160,15 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
     narrative, notice = cap(safety.unwrap(narrative))
     use_model = model or (extract.default_model() if use_default_model else None)
     mode = "model" if use_model else ("no_key" if use_default_model else "off")
+    first_call = len(extract.USAGE)
     result = {"notice": notice,
               "model": {"mode": mode, "name": extract.OPENAI_MODEL if use_model else None},
-              "stages": [], "halted": None, "warned": False}
+              "stages": [], "halted": None, "warned": False, "cost": None}
     on_event("start", result)
+
+    def finish() -> dict:
+        result["cost"] = cost_summary(extract.USAGE[first_call:])
+        return result
 
     def end(stage: dict) -> None:
         result["stages"].append(stage)
@@ -160,17 +181,27 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
         sentence = m.group(0).strip()
         if not sentence:
             continue
-        v = guard_model.check(sentence, use_model, use_default_model=False)
+        rules = safety.check(sentence)
+        by_model = guard_model.model_verdict(sentence, use_model) if use_model else None
+        v = guard_model.combine(rules, by_model)
         entry = {"sentence": sentence, "rule": v.rule,
                  "category": v.category.value if v.category else None,
-                 "message": v.message}
+                 "message": v.message,
+                 # both guards, side by side: the model may only ADD a block
+                 "rules_verdict": _verdict(rules),
+                 "model_verdict": _verdict(by_model) if use_model else None,
+                 "model_ran": bool(use_model),
+                 # instruction-shaped: unquotable, whatever any extractor proposes
+                 "quarantined": verifier.quarantined(sentence),
+                 "disagree": bool(use_model) and rules.allowed != (by_model is None),
+                 "model_added_block": rules.allowed and by_model is not None}
         if v.category is Category.URGENT and not v.rule.startswith("model."):
             # A readable rule fired: deterministic and auditable, so it may halt.
             guard["sentences"].append({**entry, "verdict": "urgent", "model_only": False})
             guard["halted"] = True
             result["halted"] = "guard"
             end(guard)
-            return result
+            return finish()
         if v.category is Category.URGENT:
             # The model alone: it may warn, never destroy what she gave.
             result["warned"] = True
@@ -187,10 +218,11 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
     end(guard)
 
     _begin(on_event, 2, "extract")
-    candidates, used_model = extract.propose(narrative, use_model,
-                                             use_default_model=False)
-    end({"n": 2, "name": "extract", "used_model": used_model,
-         "candidates": [views.candidate(c) for c in candidates]})
+    from_model, from_rules, used_model = extract.propose_split(
+        narrative, use_model, use_default_model=False)
+    candidates = from_model + from_rules  # the pooled path: both, always
+    end({"n": 2, "name": "extract", "used_model": used_model, "pooled": True,
+         "candidates": _sourced(from_model, from_rules)})
 
     _begin(on_event, 3, "enforce")
     checked = generator._enforce(candidates, narrative)
@@ -200,6 +232,7 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
                      for d in checked.dropped]})
 
     _begin(on_event, 4, "store")
+    before = _counts(conn)
     for f in checked.findings:
         store.add_entry(conn, today, f)
     for r in reports:
@@ -212,11 +245,36 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
         store.add_encounter(conn, appointment, safety.UNNAMED_CLINICIAN, "", "")
         booking = {"date": appointment.isoformat(), "booked": True}
     end({"n": 4, "name": "store", "findings_stored": len(checked.findings),
-         "reports_stored": len(reports), "appointment": booking, "today": today.isoformat()})
+         "reports_stored": len(reports), "appointment": booking, "today": today.isoformat(),
+         "append_only": True, "rows_before": before, "rows_after": _counts(conn)})
 
     for stage in brief_stages(conn, today, narrative, on_event, first=5):
         result["stages"].append(stage)
-    return result
+    return finish()
+
+
+def _counts(conn: sqlite3.Connection) -> dict:
+    return {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            for t in ("entries", "encounters")}
+
+
+def _sourced(from_model: list, from_rules: list) -> list[dict]:
+    """Each pooled candidate, with which extractor proposed it and whether
+    the other proposed the same (item, presence, her words)."""
+    def key(c):
+        if not isinstance(c, dict) or not isinstance(c.get("quote"), str):
+            return None
+        return (c.get("item"), c.get("presence"),
+                generator._fold(c["quote"])[0].strip().rstrip(".!?؟ "))
+    model_keys = {key(c) for c in from_model} - {None}
+    rule_keys = {key(c) for c in from_rules} - {None}
+    out = []
+    for source, group, other in (("model", from_model, rule_keys),
+                                 ("rules", from_rules, model_keys)):
+        for c in group:
+            out.append({**views.candidate(c), "source": source,
+                        "both": key(c) is not None and key(c) in other})
+    return out
 
 
 def brief_stages(conn: sqlite3.Connection, today: date, last_input: str | None,
@@ -240,7 +298,8 @@ def brief_stages(conn: sqlite3.Connection, today: date, last_input: str | None,
                                 store.encounters(conn, today))]
     end({"n": first + 1, "name": "verify",
          "problems": [{"reason": p.reason, "section": p.section, "text": p.text}
-                      for p in verifier.check_brief(sections)]})
+                      for p in verifier.check_brief(sections)],
+         "scan": verifier.scan_stats(sections)})
 
     _begin(on_event, first + 2, "render")
     end({"n": first + 2, "name": "render",

@@ -408,14 +408,16 @@ def verify(candidates: Iterable[Any], source: str) -> Verification:
 #   system writes "Likely endometriosis"                -> brief.system_claim
 #   2026-03-12, GP: “said it might be stage 4”          -> allowed
 
-FORBIDDEN = re.compile(
-    r"\b(diagnos\w*|likely|unlikely|probabl[ey]|suspect\w*|suggest\w*|"
-    r"indicat\w*|consistent with|compatible with|meets? (the )?criteria|"
-    r"threshold\w*|stag(e|es|ed|ing)|grade[ds]?|risk\w*|scor(e|es|ed|ing)|"
-    r"prognos\w*|endometriosis|endo|adenomyosis|recommend\w*|prescri\w*|"
-    r"dos(e|es|age)|medicat\w*|(you|she) should)\b"
-    r"|تشخيص|مرجح|محتمل|مرحله|خطر|بطانه\s+(ال)?رحم|انتباذ|جرعه|انصح"
+FORBIDDEN_EN = (
+    r"diagnos\w*", "likely", "unlikely", r"probabl[ey]", r"suspect\w*", r"suggest\w*",
+    r"indicat\w*", "consistent with", "compatible with", r"meets? (the )?criteria",
+    r"threshold\w*", r"stag(e|es|ed|ing)", r"grade[ds]?", r"risk\w*", r"scor(e|es|ed|ing)",
+    r"prognos\w*", "endometriosis", "endo", "adenomyosis", r"recommend\w*", r"prescri\w*",
+    r"dos(e|es|age)", r"medicat\w*", "(you|she) should",
 )
+FORBIDDEN_AR = ("تشخيص", "مرجح", "محتمل", "مرحله", "خطر", r"بطانه\s+(ال)?رحم", "انتباذ",
+                "جرعه", "انصح")
+FORBIDDEN = re.compile(r"\b(" + "|".join(FORBIDDEN_EN) + r")\b|" + "|".join(FORBIDDEN_AR))
 
 
 # The guideline the brief implements may be named, word for word, as a whole
@@ -435,6 +437,21 @@ class BriefViolation:
     reason: str
     section: str
     text: str
+
+
+def scan_stats(sections: Iterable[Section]) -> dict:
+    """What check_brief scanned: for showing the verifier's work, not deciding."""
+    segs = [s for section in sections for line in section.lines for s in line]
+    system = [s for s in segs if s.voice is Voice.SYSTEM]
+    return {"forbidden_terms": len(FORBIDDEN_EN) + len(FORBIDDEN_AR),
+            "system_segments_scanned": sum(1 for s in system
+                                           if s.text not in GUIDELINE_REFERENCES),
+            "guideline_references_exempt": sum(1 for s in system
+                                               if s.text in GUIDELINE_REFERENCES),
+            "quoted_segments_not_scanned": len(segs) - len(system),
+            "forbidden_found": sum(1 for s in system
+                                   if s.text not in GUIDELINE_REFERENCES
+                                   and FORBIDDEN.search(normalise(s.text)))}
 
 
 def check_brief(sections: Iterable[Section]) -> tuple[BriefViolation, ...]:

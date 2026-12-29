@@ -5,10 +5,13 @@ exactly the same thing about her record."""
 from __future__ import annotations
 
 import sqlite3
+from datetime import date, timedelta
 from typing import Any
 
 import agent
 import store
+from brief import NG73_HEADING, NG73_SOURCE, ng73_count, overall
+from schema import NICE, NICE_FAMILY, SUPPLEMENTARY, TrackedItem
 
 
 def finding(f) -> dict:
@@ -35,10 +38,38 @@ def decision(d: agent.Decision) -> dict:
             "questions": [i.value for i in d.questions], "prompts": list(d.prompts),
             "dates_for": list(d.dates_for),
             "until": d.until.isoformat() if d.until else None,
-            "offer_brief": d.offer_brief}
+            "offer_brief": d.offer_brief,
+            "held": [i.value for i in d.held], "held_prompts": list(d.held_prompts)}
 
 
-def record(conn: sqlite3.Connection, as_of=None) -> dict:
-    return {"findings": [finding(f) for f in store.brief(conn).substantiated()],
-            "encounters": [encounter(e) for e in store.encounters(conn, as_of)],
-            "period_starts": store.period_starts(conn)}
+GROUP = {NICE: "1.3.1", NICE_FAMILY: "1.3.2", SUPPLEMENTARY: "supplementary"}
+
+
+def record(conn: sqlite3.Connection, today: date | None = None,
+           sample: bool = False) -> dict:
+    """Her record, plus what the page draws from it. Every value is read
+    from the store or computed by existing code (agent.cycle, brief.overall),
+    never invented here."""
+    today = today or date.today()
+    rec = store.brief(conn)
+    obs = agent.observe(conn, today)
+    c = agent.cycle(obs)
+    reported, denied, silent = ng73_count(rec)
+    return {
+        "sample": sample,
+        "today": today.isoformat(),
+        "findings": [finding(f) for f in rec.substantiated()],
+        "encounters": [encounter(e) for e in store.encounters(conn)],
+        "period_starts": store.period_starts(conn),
+        "next_appointment": obs.appointment.isoformat() if obs.appointment else None,
+        "predicted_period": None if c is None else {
+            "start": c.next_start.isoformat(),
+            "end": (c.next_start + timedelta(days=agent.PERIOD_DAYS - 1)).isoformat(),
+            "cycle_day_today": c.day},
+        "criteria": [{"item": i.value, "label": i.label, "group": GROUP[i.source],
+                      "presence": overall(rec, i).value} for i in agent.PRIORITY],
+        "tally": {"1.3.1": {"reported": reported, "denied": denied, "not_mentioned": silent,
+                            "of": reported + denied + silent},
+                  "1.3.2": overall(rec, TrackedItem.FAMILY_HISTORY).value},
+        "guideline": {"heading": NG73_HEADING, "source": NG73_SOURCE},
+    }

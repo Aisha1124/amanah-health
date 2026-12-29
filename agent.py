@@ -139,6 +139,8 @@ class Decision:
     dates_for: tuple[str, ...] = () # clinicians whose appointment date is asked
     until: date | None = None
     offer_brief: bool = False       # hand her the brief as it stands, now
+    held: tuple[TrackedItem, ...] = ()   # WAIT_UNTIL: asked on `until`, not now
+    held_prompts: tuple[str, ...] = ()   # ...as she will read them then
 
 
 # --- derived facts: pure functions of the observation ------------------------
@@ -246,13 +248,15 @@ def decide(obs: Observation) -> Decision:
                     f"than two recorded period starts, or her period is late, "
                     f"so the next one cannot be predicted. Asking now.")
     if c.next_start < D:
+        held = tuple(i for i in PRIORITY if i in missing)[:MAX_QUESTIONS]
         return Decision(Action.WAIT_UNTIL, "wait.next_period",
                         f"Still not mentioned: {_names(missing)}. All are best "
                         f"reported during a period. She is on day {c.day}; asked "
                         f"now she would recall a past period. Her next period is "
                         f"expected {c.next_start}, before the appointment on {D}, "
                         f"so asking then gives strictly better evidence.",
-                        until=c.next_start)
+                        until=c.next_start, held=held,
+                        held_prompts=tuple(QUESTIONS[i][language(obs)] for i in held))
     return _ask(obs, "wait.refused", missing,
                 f"Still not mentioned: {_names(missing)}, best reported during "
                 f"a period. Her next period is expected {c.next_start}, which is "

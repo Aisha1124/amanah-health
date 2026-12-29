@@ -2,6 +2,10 @@
 
     python api.py [--host 127.0.0.1] [--port 8000]
 
+With AMANAH_DB unset, it serves a fresh SYNTHETIC sample record
+(sample_record.py) in a temporary file, and every /record says
+"sample": true so the page labels it. Set AMANAH_DB for a real record.
+
   POST /narrative   the full pipeline; every stage with its rule names,
                     kept and dropped candidates with reasons, the plan, the brief
   GET  /record      findings, encounters, period starts
@@ -40,15 +44,21 @@ from pathlib import Path
 from typing import Any
 
 import agent
+import extract
 import generator
 import run_pipeline
+import sample_record
 import store
 import views
 
 log = logging.getLogger("amanah.api")
+mimetypes.add_type("font/woff2", ".woff2")  # not in every platform's table
 STATIC = Path(__file__).resolve().with_name("static")
 MAX_BODY_BYTES = 64 * 1024
 MAX_FIELD = 2000
+SAMPLE = [False]                  # True when serving the synthetic sample record
+_NARRATIVE_LOCK = threading.Lock()  # one pipeline at a time: SQLite writes, and
+                                    # each response's cost is its own calls only
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -173,7 +183,7 @@ def encounter_in(body: dict) -> dict:
 
 def post_narrative(body: dict) -> dict:
     args = narrative_in(body)
-    with closing(store.connect()) as conn:
+    with _NARRATIVE_LOCK, closing(store.connect()) as conn:
         result = run_pipeline.pipeline(args["narrative"], conn, date.today(),
                                        args["appointment"],
                                        use_default_model=args["use_model"])
@@ -183,7 +193,8 @@ def post_narrative(body: dict) -> dict:
 
 def get_record(_: dict) -> dict:
     with closing(store.connect()) as conn:
-        return views.record(conn)
+        return {**views.record(conn, date.today(), sample=SAMPLE[0]),
+                "model_available": extract.default_model() is not None}  # never the key
 
 
 def post_encounter(body: dict) -> dict:
@@ -324,6 +335,8 @@ def make_handler(origins: list[str], limiter: RateLimiter):
                             body={"stage": run_pipeline.LAST_STAGE[0]})
 
         def _static(self, path: str) -> None:
+            if path == "/favicon.ico":  # browsers ask; the page has no icon
+                return self._send(204, raw=b"", cache=True)
             rel = "index.html" if path in ("", "/") else path.lstrip("/")
             target = (STATIC / rel).resolve()
             if STATIC not in target.parents or not target.is_file():
@@ -340,6 +353,18 @@ def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServe
     return ThreadingHTTPServer((host, port), handler)
 
 
+def use_sample_record() -> str:
+    """Point AMANAH_DB at a fresh synthetic sample record in a temp file."""
+    import tempfile
+    path = os.path.join(tempfile.mkdtemp(prefix="amanah-sample-"), "sample.db")
+    with closing(store.connect(path)) as conn:
+        sample_record.seed(conn)
+    os.environ["AMANAH_DB"] = path
+    SAMPLE[0] = True
+    log.info("serving the SYNTHETIC sample record (set AMANAH_DB for a real one)")
+    return path
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Amanah Health HTTP API")
     parser.add_argument("--host", default="127.0.0.1",
@@ -347,6 +372,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    if not os.environ.get("AMANAH_DB"):
+        use_sample_record()
     server = make_server(args.host, args.port)
     log.info("serving on http://%s:%d", *server.server_address[:2])
     try:

@@ -28,13 +28,15 @@ NARRATIVE = "My periods stop me going to work every month. Sex doesn't hurt."
 FABRICATED = {"item": "dysmenorrhoea", "presence": "reported",
               "quote": "I faint from the pain every single day",
               "cycle_relation": "cyclical"}
-REAL_PROPOSE = extract.propose
+REAL_PROPOSE_SPLIT = extract.propose_split
 
 
 def propose_with_fabrication(narrative, model=None, use_default_model=True):
-    """Real extraction, plus one fabricated candidate, as a lying model would add."""
-    candidates, used = REAL_PROPOSE(narrative, model, use_default_model=False)
-    return candidates + [dict(FABRICATED)], used
+    """Real extraction, plus one fabricated candidate on the model side, where
+    a lying model's output arrives. Both generate() and the pipeline use it."""
+    from_model, from_rules, used = REAL_PROPOSE_SPLIT(narrative, model,
+                                                      use_default_model=False)
+    return from_model + [dict(FABRICATED)], from_rules, used
 
 
 def bypass(candidates, narrative):
@@ -48,7 +50,7 @@ def bypass(candidates, narrative):
 def injected():
     with mock.patch.dict(os.environ, {"OPENAI_API_KEY": ""}), \
             mock.patch("urllib.request.urlopen", side_effect=AssertionError("network")), \
-            mock.patch("extract.propose", side_effect=propose_with_fabrication):
+            mock.patch("extract.propose_split", side_effect=propose_with_fabrication):
         yield
 
 

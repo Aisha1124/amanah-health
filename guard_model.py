@@ -85,22 +85,26 @@ def model_verdict(text: str, model: Model) -> Verdict | None:
                    safety.MESSAGES[category][safety.language(text)])
 
 
-def check(text: str, model: Model | None = None,
-          use_default_model: bool = True) -> Verdict:
-    """Rules and model both judge; either blocking blocks.
+def combine(rules: Verdict, by_model: Verdict | None) -> Verdict:
+    """Either blocking blocks; the model can only ADD a block.
 
     If both block, the earlier category in ORDER wins (urgent is never
     hidden behind a refusal); on the same category the rule wins, because
     a readable rule is the better trace.
     """
-    rules = safety.check(text)
-    if model is None and use_default_model:
-        model = default_model()
-    if model is None:
-        return rules
-    by_model = model_verdict(text, model)
     if by_model is None:
         return rules
     if rules.allowed or ORDER.index(by_model.category) < ORDER.index(rules.category):
         return by_model
     return rules
+
+
+def check(text: str, model: Model | None = None,
+          use_default_model: bool = True) -> Verdict:
+    """Rules and model both judge; see combine()."""
+    rules = safety.check(text)
+    if model is None and use_default_model:
+        model = default_model()
+    if model is None:
+        return rules
+    return combine(rules, model_verdict(text, model))
