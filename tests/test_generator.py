@@ -395,6 +395,26 @@ class AgeAtOnset(unittest.TestCase):
         self.assertIn("quote.off_item", [d.reason for d in result.dropped])
 
 
+class UrinaryCue(unittest.TestCase):
+    """"wee" as a word and its real forms; never "week" or "weekend"."""
+
+    def urinary(self, text):
+        return I.CYCLICAL_URINARY in {f.item for f in generator.generate(
+            text, use_default_model=False).brief.findings}
+
+    def test_week_and_weekend_are_not_urinary(self):
+        for text in ("My period pain was bad last week",
+                     "Every weekend my periods hurt", "It hurts weekly"):
+            with self.subTest(text=text):
+                self.assertFalse(self.urinary(text))
+
+    def test_wee_and_its_forms_are(self):
+        for text in ("It hurts to wee during my period",
+                     "Weeing hurts around my period", "She wees blood on her period"):
+            with self.subTest(text=text):
+                self.assertTrue(self.urinary(text))
+
+
 class OncePerItem(unittest.TestCase):
     HER = "My periods have been agony every month since I was 14."
 
