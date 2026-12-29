@@ -40,7 +40,7 @@ import verifier
 from brief import (BriefRefused, compose, count_section, findings_section,
                    history_section)
 from extract import Model
-from schema import ClinicalBrief, Section, Segment, TrackedItem
+from schema import ClinicalBrief, Finding, Presence, Section, Segment, TrackedItem
 from verifier import Dropped, Verification
 
 TRACKED_IDS = frozenset(item.value for item in TrackedItem)
@@ -130,7 +130,25 @@ def _enforce(candidates: list[Any], narrative: str) -> Verification:
         passed.append({**c, "quote": original})
 
     checked = verifier.verify(passed, narrative)
-    return Verification(checked.findings, tuple(dropped) + checked.dropped)
+    return Verification(_once_per_item(checked.findings),
+                        tuple(dropped) + checked.dropped)
+
+
+def _once_per_item(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:
+    """One finding per item, presence and folded quote; the first one stays.
+
+    "…most months." and "…most months" are the same words of hers: a
+    trailing full stop is not a second report. The one kept is still her
+    original slice. Different presence is never merged.
+    """
+    seen: set[tuple[TrackedItem, Presence, str]] = set()
+    kept = []
+    for f in findings:
+        key = (f.item, f.presence, _fold(f.source_quote)[0].strip().rstrip(".!?؟ "))
+        if key not in seen:
+            seen.add(key)
+            kept.append(f)
+    return tuple(kept)
 
 # ============================================================================
 

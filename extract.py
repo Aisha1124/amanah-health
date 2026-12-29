@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 import safety
 import verifier
-from schema import CycleRelation, Presence, TrackedItem
+from schema import Presence, TrackedItem
 from verifier import Verification
 
 Model = Callable[[list[dict[str, str]]], str]
@@ -143,8 +143,7 @@ def _clause_candidates(clause: str) -> list[dict[str, str]]:
     # the work or the persistence, not to the symptom. It denies nothing.
     symptom_words = verifier.PERSISTENT.sub(" ", verifier.DAILY_LIFE.sub(" ", norm))
     negated = _NEGATION.search(symptom_words) is not None
-    cycle = (CycleRelation.CYCLICAL if verifier.CYCLICAL.search(norm)
-             else CycleRelation.UNCLEAR)
+    cycle = verifier.cycle_of(norm)  # the verifier re-derives it anyway
     items = [item for item in TrackedItem if verifier.on_item(item, norm)]
     if TrackedItem.FAMILY_HISTORY in items:
         items = [TrackedItem.FAMILY_HISTORY]  # about her family, not her

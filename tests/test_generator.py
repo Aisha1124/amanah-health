@@ -7,7 +7,9 @@ import unittest
 
 import extract
 import generator
+import safety
 import store
+import verifier
 import verifier
 from schema import ClinicalBrief, Presence, TrackedItem
 
@@ -213,7 +215,136 @@ class Enforce(unittest.TestCase):
                   and isinstance(n.func, (ast.Attribute, ast.Name))}
         self.assertLessEqual(called, {"get", "isinstance", "append", "strip",
                                       "Dropped", "verify", "Verification", "tuple",
-                                      "_her_words"})
+                                      "_her_words", "_once_per_item"})
+
+
+class CyclicityFromHerWords(unittest.TestCase):
+    """The model may propose cyclicity; only her words decide it."""
+
+    def run_claim(self, text, item, claimed):
+        result = generator.generate(text, model=model_returning(
+            cand(item, text, cycle=claimed)))
+        found = [f for f in result.brief.findings if f.item.value == item]
+        return found[0].cycle_relation.value, [d.reason for d in result.dropped]
+
+    def test_not_cyclical_with_no_marker_is_unclear_and_logged(self):
+        cycle, reasons = self.run_claim("Sex hurts deep inside.",
+                                        "deep_dyspareunia", "non_cyclical")
+        self.assertEqual(cycle, "unclear")
+        self.assertEqual(reasons, ["cyclicity.unsupported"])
+
+    def test_cyclical_with_no_marker_is_unclear_and_logged(self):
+        cycle, reasons = self.run_claim("Sex hurts deep inside.",
+                                        "deep_dyspareunia", "cyclical")
+        self.assertEqual((cycle, reasons), ("unclear", ["cyclicity.unsupported"]))
+
+    def test_claim_against_her_marker_takes_her_marker(self):
+        cycle, reasons = self.run_claim("My pelvis aches all the time.",
+                                        "chronic_pelvic_pain", "cyclical")
+        self.assertEqual((cycle, reasons), ("non_cyclical", ["cyclicity.unsupported"]))
+
+    def test_supported_claims_are_not_logged(self):
+        for text, item, claimed in (
+                ("Sex hurts deep inside, especially before my period.",
+                 "deep_dyspareunia", "cyclical"),
+                ("My pelvis aches all the time.", "chronic_pelvic_pain", "non_cyclical"),
+                ("Sex hurts deep inside.", "deep_dyspareunia", "unclear"),
+                ("Sex hurts deep inside.", "deep_dyspareunia", None)):
+            with self.subTest(text=text, claimed=claimed):
+                _, reasons = self.run_claim(text, item, claimed)
+                self.assertEqual(reasons, [])
+
+    def test_markers(self):
+        cases = {
+            "cyclical": ["it hurts during my period", "worse before my period",
+                         "it comes back every month", "it goes with my cycle",
+                         "يوجعني قبل الدورة", "الألم كل شهر", "يوجعني أثناء الدورة"],
+            "non_cyclical": ["it hurts all the time", "pain between periods",
+                             "the pain never stops", "ألم طول الوقت",
+                             "ألم بين الدورات", "ألم مستمر"],
+            "unclear": ["it hurts deep inside", "the pain is awful",
+                        "pain all the time, worse on my period"],
+        }
+        for expected, texts in cases.items():
+            for text in texts:
+                with self.subTest(text=text):
+                    self.assertEqual(verifier.cycle_of(safety.normalise(text)).value,
+                                     expected)
+
+    def test_no_candidate_value_reaches_a_finding(self):
+        finding = verifier.verify_one(
+            cand("deep_dyspareunia", "Sex hurts deep inside", cycle="non_cyclical"),
+            "Sex hurts deep inside.")
+        self.assertEqual(finding.cycle_relation.value, "unclear")
+
+
+class CycleQualifierIsNotPeriodPain(unittest.TestCase):
+    TEXT = "Sex hurts deep inside, especially before my period"
+
+    def test_qualified_dyspareunia_counts_once(self):
+        result = generator.generate(self.TEXT, use_default_model=False)
+        self.assertEqual({(f.item, f.cycle_relation.value)
+                          for f in result.brief.findings},
+                         {(I.DEEP_DYSPAREUNIA, "cyclical")})
+        self.assertIn("1 of 6 reported", generator.render(result.brief))
+
+    def test_model_cannot_put_it_on_period_pain(self):
+        result = generator.generate(self.TEXT, model=model_returning(
+            cand("dysmenorrhoea", self.TEXT, cycle="cyclical")))
+        self.assertNotIn(I.DYSMENORRHOEA, {f.item for f in result.brief.findings})
+        self.assertIn("quote.off_item", [d.reason for d in result.dropped])
+
+    def test_other_cyclical_symptoms_too(self):
+        for text, item in (("Pooing hurts during my period", I.CYCLICAL_GI),
+                           ("It burns when I pee every month", I.CYCLICAL_URINARY),
+                           ("الجماع يوجعني قبل الدورة", I.DEEP_DYSPAREUNIA)):
+            with self.subTest(text=text):
+                got = {f.item for f in
+                       generator.generate(text, use_default_model=False).brief.findings}
+                self.assertIn(item, got)
+                self.assertNotIn(I.DYSMENORRHOEA, got)
+
+    def test_a_real_period_pain_report_beside_it_still_counts(self):
+        got = {f.item for f in generator.generate(
+            "My periods are agony and sex hurts before my period",
+            use_default_model=False).brief.findings}
+        self.assertLessEqual({I.DYSMENORRHOEA, I.DEEP_DYSPAREUNIA}, got)
+
+
+class OncePerItem(unittest.TestCase):
+    HER = "My periods have been agony every month since I was 14."
+
+    def test_full_stop_difference_appears_once_as_her_original(self):
+        result = generator.generate(self.HER, model=model_returning(
+            cand("dysmenorrhoea", self.HER)))  # model keeps the full stop; rules do not
+        quotes = [f.source_quote for f in result.brief.findings
+                  if f.item is I.DYSMENORRHOEA]
+        self.assertEqual(quotes, [self.HER])
+
+    def test_folded_equivalents_collapse(self):
+        her = "I can’t go to work when my period comes. It’s every month."
+        result = generator.generate(her, model=model_returning(
+            cand("dysmenorrhoea", "I can't go to work when my period comes.")))
+        quotes = [f.source_quote for f in result.brief.findings
+                  if f.item is I.DYSMENORRHOEA]
+        self.assertEqual(len(quotes), len(set(quotes)))
+        self.assertIn("I can’t go to work when my period comes.", quotes)
+        self.assertNotIn("I can’t go to work when my period comes", quotes)
+
+    def test_different_presence_is_never_merged(self):
+        her = "Sex hurts deep inside."
+        result = generator.generate(her, model=model_returning(
+            cand("deep_dyspareunia", her, presence="denied")))
+        self.assertEqual({f.presence for f in result.brief.findings
+                          if f.item is I.DEEP_DYSPAREUNIA},
+                         {P.REPORTED, P.DENIED})
+
+    def test_different_words_both_stay(self):
+        her = "My periods hurt every month. My periods are agony."
+        quotes = [f.source_quote for f in
+                  generator.generate(her, use_default_model=False).brief.findings
+                  if f.item is I.DYSMENORRHOEA]
+        self.assertEqual(len(quotes), 2)
 
 
 def kept(narrative, item, quote):

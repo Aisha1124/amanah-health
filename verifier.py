@@ -20,6 +20,11 @@ Each failure is recorded with a readable reason id.
   quote.clinical_claim  the quote carries no staging or diagnosis claim;
                         those are reports and belong in encounters
 
+Cyclicity is never taken from the candidate. cycle_of() derives it from her
+quote. A candidate that claimed cyclical or non_cyclical where her words
+carry no such marker keeps its finding, at the derived value, and the claim
+is logged as dropped: cyclicity.unsupported.
+
 Verbatim matching compares normalised text and stores her original slice:
 same contract as clinician names in safety.py.
 
@@ -191,9 +196,37 @@ PERSISTENT = re.compile(
     r"|طول\s+الوقت|كل\s+يوم|طول\s+الشهر|بين\s+الدور(ات|تين)|خارج\s+(وقت\s+)?الدوره"
     r"|حتي\s+(بدون|بعد|قبل)\s+الدوره|بدون\s+دوره|علي\s+طول|مستمر\w*"
 )
-CYCLICAL = re.compile(r"\b(periods?|cycle|monthly|every month|each month|"
-                      r"before my period)\b"
-                      r"|(الدوره|دورتي|كل\s+شهر|شهريا|قبل\s+الدوره)")
+CYCLICAL = re.compile(r"\b(periods?|cycles?|monthly|every month|each month|"
+                      r"time of the month|menstru\w*|ovulat\w*)\b"
+                      r"|(الدوره|دورتي|الحيض|كل\s+شهر|شهريا|التبويض)")
+
+# A cycle phrase that only says WHEN another symptom happens: "sex hurts
+# before my period" is deep dyspareunia, timed by her cycle, not period pain.
+_CYCLE_QUALIFIER = re.compile(
+    r"\b((especially|only|mostly|usually|always|worse|even|just) )*"
+    r"(before|during|around|after|on|with|near|at) (my |the |each |every )?"
+    r"(periods?|cycles?|time of the month)\b"
+    r"|\b(every|each) month\b|\bmonthly\b"
+    r"|(قبل|اثناء|خلال|وقت|مع|بعد|ايام|في)\s+(ال)?(دوره|دورتي|حيض)|كل\s+شهر|شهريا"
+)
+# NG73 items that are themselves period-related or cyclical symptoms.
+_TIMED_BY_CYCLE = (I.DEEP_DYSPAREUNIA, I.CYCLICAL_GI, I.CYCLICAL_URINARY)
+
+
+def cycle_of(norm: str) -> CycleRelation:
+    """Cyclicity from HER words only. A model may propose; this decides.
+
+    cyclical      a cycle marker: "before my period", "every month", ...
+    non_cyclical  a persistence marker: "all the time", "between periods", ...
+    unclear       neither, or both ("all the time, worse on my period")
+    """
+    persistent = PERSISTENT.search(norm) is not None
+    cyclical = CYCLICAL.search(PERSISTENT.sub(" ", norm)) is not None
+    if cyclical and not persistent:
+        return CycleRelation.CYCLICAL
+    if persistent and not cyclical:
+        return CycleRelation.NON_CYCLICAL
+    return CycleRelation.UNCLEAR
 DAILY_LIFE = re.compile(
     r"\b(can'?t|cannot|can not|couldn'?t|could not|unable to|didn'?t|did not|"
     r"don'?t|won'?t|miss(ed|ing)?|skip(ped|ping)?|off)\b" + _CLAUSE_GAP +
@@ -209,6 +242,8 @@ DAILY_LIFE = re.compile(
 
 
 def _period_pain(norm: str) -> bool:
+    if any(CUES[i].search(norm) for i in _TIMED_BY_CYCLE):
+        norm = _CYCLE_QUALIFIER.sub(" ", norm)  # the timing belongs to that symptom
     return bool(CUES[I.DYSMENORRHOEA].search(norm)) or (
         bool(_CRAMP.search(norm))
         and bool(CYCLICAL.search(norm) or DAILY_LIFE.search(norm)))
@@ -283,8 +318,9 @@ def verify_one(candidate: Any, source: str) -> Finding | Dropped:
         return Dropped(candidate, "quote.off_item")
     if _clinical_claim(item, original):
         return Dropped(candidate, "quote.clinical_claim")
-    cycle = _enum(CycleRelation, candidate.get("cycle_relation")) or CycleRelation.UNCLEAR
-    return Finding(item, presence, original, cycle)
+    # Never the candidate's value: derived from her words. verify() logs a
+    # claimed value her words do not support as cyclicity.unsupported.
+    return Finding(item, presence, original, cycle_of(normalise(original)))
 
 
 def verify(candidates: Iterable[Any], source: str) -> Verification:
@@ -295,7 +331,13 @@ def verify(candidates: Iterable[Any], source: str) -> Verification:
         result = verify_one(c, source)
         if isinstance(result, Dropped):
             dropped.append(result)
-        elif result not in findings:
+            continue
+        claimed = _enum(CycleRelation, c.get("cycle_relation"))
+        if claimed in (CycleRelation.CYCLICAL, CycleRelation.NON_CYCLICAL) \
+                and claimed is not result.cycle_relation:
+            # The finding stands; only the unsupported cyclicity is dropped.
+            dropped.append(Dropped(c, "cyclicity.unsupported"))
+        if result not in findings:
             findings.append(result)
     return Verification(tuple(findings), tuple(dropped))
 

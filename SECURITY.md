@@ -129,8 +129,33 @@ extractor and every model candidate, so a model cannot get round it:
   ("cannot go to work", "missed uni"). "The cramps are unbearable" on its
   own maps to no criterion.
 
+- **A cycle phrase that times another symptom is not period pain.** In
+  "sex hurts deep inside, especially before my period", "before my
+  period" says when the dyspareunia happens. It counts once, as deep
+  dyspareunia, marked cyclical. The same applies to bowel and urinary
+  symptoms, which NG73 already defines as period-related.
+
 A model that puts "the cramps are unbearable and I cannot go to work" on
 chronic pelvic pain is dropped as `quote.off_item`.
+
+## Cyclicity comes from her words
+
+The model may propose a cycle relation, but `verifier.cycle_of` decides it
+from her quote, every time:
+
+- **cyclical:** a cycle marker ("during my period", "before my period",
+  "every month", "with my cycle", "قبل الدورة", "كل شهر")
+- **non_cyclical:** a persistence marker ("all the time", "between
+  periods", "never stops", "طول الوقت", "بين الدورات")
+- **unclear:** anything else, including both kinds of marker at once
+
+If a candidate claimed cyclical or non-cyclical and her words don't
+support it, the finding is kept at the derived value, and the claim is
+logged as `cyclicity.unsupported`.
+
+The brief also shows each of her quotes once per item and presence. Two
+quotes that differ only by folded characters or a trailing full stop are
+the same words; the first is kept, as her original.
 
 ## The brief's own language: scope
 
