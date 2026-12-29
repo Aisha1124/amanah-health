@@ -77,8 +77,18 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
+# An encounter whose date she did not give. The column is NOT NULL and
+# migrations are additive only, so "not given" is stored as the empty
+# string: never a guessed date, never today.
+DATE_NOT_GIVEN = ""
+
+
 def _iso(d: date | str) -> str:
     return (d if isinstance(d, date) else date.fromisoformat(d)).isoformat()
+
+
+def _iso_or_unknown(d: date | str | None) -> str:
+    return DATE_NOT_GIVEN if d is None or d == DATE_NOT_GIVEN else _iso(d)
 
 
 def _flag(value: bool | None) -> int | None:
@@ -117,14 +127,20 @@ def add_entry(
 
 
 def brief(conn: sqlite3.Connection) -> ClinicalBrief:
-    """Latest current entry per item."""
-    rows = conn.execute(_current("entries") + " ORDER BY id DESC").fetchall()
-    seen: set[str] = set()
+    """Every current entry, in the order she gave them.
+
+    Several entries for one item are several descriptions of it, all her
+    own words, so all are shown. Superseded entries are corrections and
+    stay hidden. An exact repeat (same item, presence and quote) appears once.
+    """
+    rows = conn.execute(_current("entries") + " ORDER BY id").fetchall()
+    seen: set[tuple[str, str, str]] = set()
     findings = []
     for r in rows:
-        if r["item"] in seen:
+        key = (r["item"], r["presence"], r["source_quote"])
+        if key in seen:
             continue
-        seen.add(r["item"])
+        seen.add(key)
         findings.append(Finding(
             TrackedItem(r["item"]), Presence(r["presence"]),
             r["source_quote"], CycleRelation(r["cycle_relation"]),
@@ -148,7 +164,7 @@ class Encounter:
 
 def add_encounter(
     conn: sqlite3.Connection,
-    on: date | str,
+    on: date | str | None,
     clinician: str,
     raised: str,
     outcome: str,
@@ -157,25 +173,29 @@ def add_encounter(
     referred: bool | None = None,
     supersedes: int | None = None,
 ) -> int:
-    """Record what the clinician did. None means not recorded, not 'no'."""
+    """Record what the clinician did. None means not recorded, not 'no'.
+
+    `on` None means she did not give the date: stored as DATE_NOT_GIVEN.
+    """
     with conn:
         cur = conn.execute(
             "INSERT INTO encounters (date, clinician, raised, outcome,"
             " examined, imaging, referred, supersedes)"
             " VALUES (?,?,?,?,?,?,?,?)",
-            (_iso(on), clinician, raised, outcome, _flag(examined),
+            (_iso_or_unknown(on), clinician, raised, outcome, _flag(examined),
              _flag(imaging), _flag(referred), supersedes),
         )
     return cur.lastrowid
 
 
-def add_clinician_report(conn: sqlite3.Connection, on: date | str,
+def add_clinician_report(conn: sqlite3.Connection, on: date | str | None,
                          report: Report) -> int:
     """Her account of what a clinician said, attributed to that clinician.
 
     Stored as an encounter, never as a Finding: the words are the
     clinician's as she reports them, not her symptoms and not our claim.
-    What she raised and what was done are left unrecorded, not guessed.
+    What she raised and what was done are left unrecorded, not guessed,
+    and so is the date: pass None unless she gave it.
     """
     return add_encounter(conn, on, report.clinician, raised="",
                          outcome=report.quote)
@@ -183,11 +203,14 @@ def add_clinician_report(conn: sqlite3.Connection, on: date | str,
 
 def encounters(conn: sqlite3.Connection,
                as_of: date | str | None = None) -> list[Encounter]:
-    """Current encounters; with `as_of`, only those on or before that date."""
+    """Current encounters, dated ones in date order, then undated ones.
+
+    With `as_of`, dated ones only up to that date; undated ones always.
+    """
     sql, args = _current("encounters"), ()
     if as_of is not None:
         sql, args = f"SELECT * FROM ({sql}) WHERE date <= ?", (_iso(as_of),)
-    rows = conn.execute(sql + " ORDER BY date, id", args).fetchall()
+    rows = conn.execute(sql + " ORDER BY date = '', date, id", args).fetchall()
 
     def b(v: int | None) -> bool | None:
         return None if v is None else bool(v)
@@ -201,13 +224,18 @@ def encounters(conn: sqlite3.Connection,
 
 def dismissal_summary(conn: sqlite3.Connection) -> str:
     """One paragraph, readable in about four seconds. Facts only, no judgement."""
-    encs = encounters(conn)
+    encs = [e for e in encounters(conn) if e.date != DATE_NOT_GIVEN]
     if not encs:
-        return "No appointments recorded."
+        return dismissal_counts(conn)
     last = encs[-1]
     last_on = date.fromisoformat(last.date).strftime("%d %b %Y")
     return (f"{dismissal_counts(conn)} "
             f"Last ({last_on}, {last.clinician}): “{last.outcome}”.")
+
+
+def undated_reports(conn: sqlite3.Connection) -> list[str]:
+    """Clinicians whose words she reported without giving the date."""
+    return [e.clinician for e in encounters(conn) if e.date == DATE_NOT_GIVEN]
 
 
 def latest_encounter_text(conn: sqlite3.Connection) -> str:
@@ -229,10 +257,16 @@ def next_appointment(conn: sqlite3.Connection, today: date | str) -> date | None
 
 def dismissal_counts(conn: sqlite3.Connection,
                      as_of: date | str | None = None) -> str:
-    """The counts alone: no clinician's words, so it is all our own language."""
-    encs = encounters(conn, as_of)
+    """The counts alone: no clinician's words, so it is all our own language.
+
+    Only dated appointments are counted: one with no date given cannot be
+    placed "since" anything, so it is listed in the history, not counted.
+    """
+    every = encounters(conn, as_of)
+    encs = [e for e in every if e.date != DATE_NOT_GIVEN]
     if not encs:
-        return "No appointments recorded."
+        return ("No dated appointments recorded." if every
+                else "No appointments recorded.")
     n = len(encs)
     since = date.fromisoformat(encs[0].date).strftime("%b %Y")
     parts = []

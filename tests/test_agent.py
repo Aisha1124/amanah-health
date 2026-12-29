@@ -204,6 +204,37 @@ class Language(unittest.TestCase):
             conn.close()
 
 
+class UndatedReportDate(unittest.TestCase):
+    def with_report(self, findings=(), **kw):
+        o = obs(findings, **kw)
+        return Observation(o.today, o.appointment, o.period_starts, o.record,
+                           o.last_input, ("GP",))
+
+    def test_date_is_asked_within_three_questions(self):
+        d = decide(self.with_report())
+        self.assertEqual(len(d.prompts), 3)
+        self.assertEqual(d.dates_for, ("GP",))
+        self.assertIn("When was the appointment where GP told you this?", d.prompts)
+        self.assertEqual(d.questions, (I.CHRONIC_PELVIC_PAIN, I.DEEP_DYSPAREUNIA))
+        self.assertIn("asking, not guessing", d.rationale)
+
+    def test_a_missing_date_blocks_waiting(self):
+        # Would be WAIT_UNTIL, but the date can be asked now and is no better later.
+        self.assertEqual(decide(obs(NON_PERIOD)).action, Action.WAIT_UNTIL)
+        d = decide(self.with_report(NON_PERIOD))
+        self.assertEqual((d.action, d.rule), (Action.ASK_NOW, "ask.now"))
+        self.assertEqual(d.dates_for, ("GP",))
+
+    def test_date_question_in_her_language(self):
+        arabic = (Finding(I.DYSMENORRHOEA, P.REPORTED,
+                          "ألم الدورة يمنعني من الذهاب للعمل كل شهر"),)
+        d = decide(self.with_report(arabic))
+        self.assertIn(agent.DATE_QUESTION["ar"].format(who="GP"), d.prompts)
+
+    def test_rationale_mentions_the_date_only_when_asked(self):
+        self.assertNotIn("date not given", decide(obs()).rationale)
+
+
 class ActionableEscalation(unittest.TestCase):
     def test_names_both_actions_and_offers_the_brief(self):
         d = decide(obs(NON_PERIOD, appointment=None))

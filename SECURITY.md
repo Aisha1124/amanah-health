@@ -187,6 +187,30 @@ what she said or was told, not making a claim. So
 in which the system writes "Likely endometriosis" is refused.
 `python generator.py` shows both.
 
+## Urgent: a rule may halt, a model may only warn
+
+`run_pipeline.py` treats an urgent verdict differently depending on who
+made it.
+
+- **A rule urgent** (`urgent.*` in `safety.py`) stops the pipeline at the
+  guard. Nothing is stored and nothing is planned; the urgent message is
+  the only thing she sees.
+- **A model-only urgent** (`model.urgent`, from `guard_model.py`) shows
+  the same urgent message first. Then recording continues: her findings
+  are verified, stored and put in the brief as usual.
+
+The rules are deterministic and auditable. A reviewer can read exactly
+what makes one fire, and each firing is traceable to a readable rule
+(architecture rule 8), so a rule is trusted to halt. A model judgement is
+not auditable in that way, and it does over-fire: on a real run, the
+model guard flagged "The cramps are unbearable and I cannot go to work"
+as urgent. So a model may warn, and the warning is never hidden, but it
+must never destroy information she gave. Stopping on a model false
+positive would throw her record away.
+
+If a rule and the model both say urgent, the rule's verdict is the one
+returned, and the pipeline stops.
+
 ## Suppression
 
 An injection does not have to add a false finding. It can tell the model to

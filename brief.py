@@ -144,7 +144,7 @@ def history_section(counts: str, encounters: Iterable) -> Section:
     """
     lines: list[Line] = [(_system(f"Appointment history: {counts}"),)]
     for e in encounters:
-        line: list[Segment] = [_system(f"  {e.date}, ")]
+        line: list[Segment] = [_system(f"  {e.date or 'date not given'}, ")]
         if e.raised.strip():
             line += [_system("she raised "), Segment(e.raised, Voice.HER),
                      _system("; ")]

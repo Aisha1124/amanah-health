@@ -125,8 +125,11 @@ class ClinicalBrief:
         return tuple(f for f in self.findings if f.is_substantiated())
 
     def presence(self, item: TrackedItem) -> Presence:
-        """Her stated presence for an item; NOT_MENTIONED when she said nothing."""
-        for f in self.substantiated():
+        """Her latest stated presence for an item; NOT_MENTIONED if none.
+
+        Findings are in the order she gave them, so the last one is latest.
+        """
+        for f in reversed(self.substantiated()):
             if f.item is item:
                 return f.presence
         return Presence.NOT_MENTIONED

@@ -19,7 +19,8 @@ record carries the language of her most recent input; only then English.
                             one, and take the brief as it stands to it
   brief.goal_met            every NG73 item is reported or denied
   brief.deadline            D is within BRIEF_LEAD_DAYS: brief now, gaps shown
-  ask.now                   some NG73 gap item is no better asked later
+  ask.now                   some NG73 gap item is no better asked later, or
+                            a clinician report has no date (asked, never guessed)
   wait.next_period          every gap item is best reported during a period,
                             she is not in one, and the next starts before D
   wait.refused              as above, but her next period falls on or after D:
@@ -103,6 +104,14 @@ QUESTIONS = {
 }
 
 
+# Asked when she reported a clinician's words without the date. The date
+# is asked for, never invented: it places the report in her history.
+DATE_QUESTION = {
+    "en": "When was the appointment where {who} told you this?",
+    "ar": "متى كان الموعد الذي قال لكِ فيه ({who}) هذا؟",
+}
+
+
 class Action(str, Enum):
     ASK_NOW = "ASK_NOW"
     WAIT_UNTIL = "WAIT_UNTIL"
@@ -117,6 +126,7 @@ class Observation:
     period_starts: tuple[date, ...]
     record: ClinicalBrief
     last_input: str = ""   # her most recent words, for the language only
+    undated_reports: tuple[str, ...] = ()  # clinicians, report date not given
 
 
 @dataclass(frozen=True)
@@ -126,6 +136,7 @@ class Decision:
     rationale: str
     questions: tuple[TrackedItem, ...] = ()
     prompts: tuple[str, ...] = ()   # the questions as she will read them
+    dates_for: tuple[str, ...] = () # clinicians whose appointment date is asked
     until: date | None = None
     offer_brief: bool = False       # hand her the brief as it stands, now
 
@@ -173,10 +184,22 @@ def language(obs: Observation) -> str:
 
 
 def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
-    asked = tuple(i for i in PRIORITY if i in items)[:MAX_QUESTIONS]
+    """At most MAX_QUESTIONS: NG73 items first, then supplementary. If a
+    clinician report has no date, one slot is kept for asking it."""
+    ordered = [i for i in PRIORITY if i in items]
+    dates = [("date", who) for who in obs.undated_reports[:1]]
+    goal = [("item", i) for i in ordered if i in GOAL][:MAX_QUESTIONS - len(dates)]
+    queue = (goal + dates + [("item", i) for i in ordered
+                             if i not in GOAL])[:MAX_QUESTIONS]
+    if dates:
+        why = (f"{why} Appointment date not given for what {dates[0][1]} said; "
+               f"asking, not guessing.").strip()
     lang = language(obs)
-    return Decision(Action.ASK_NOW, rule, why, questions=asked,
-                    prompts=tuple(QUESTIONS[i][lang] for i in asked))
+    prompts = tuple(QUESTIONS[x][lang] if kind == "item"
+                    else DATE_QUESTION[lang].format(who=x) for kind, x in queue)
+    return Decision(Action.ASK_NOW, rule, why, prompts=prompts,
+                    questions=tuple(x for kind, x in queue if kind == "item"),
+                    dates_for=tuple(x for kind, x in queue if kind == "date"))
 
 
 # --- the policy --------------------------------------------------------------
@@ -210,11 +233,12 @@ def decide(obs: Observation) -> Decision:
     in_period = c is not None and c.day <= PERIOD_DAYS
     now_ok = [i for i in missing if i not in PERIOD_BOUND or in_period]
     extra = gap(obs, PRIORITY)  # supplementary may fill spare question slots
-    if now_ok:
+    if now_ok or obs.undated_reports:
         when = f" She is on day {c.day} of her cycle." if in_period else ""
+        why = (f"Not yet mentioned and no better asked later: {_names(now_ok)}."
+               if now_ok else "")
         return _ask(obs, "ask.now", now_ok + [i for i in extra if i not in missing],
-                    f"Not yet mentioned and no better asked later: "
-                    f"{_names(now_ok)}.{when}")
+                    why + when)
     # Every remaining gap item is period-bound and she is not in her period.
     if c is None:
         return _ask(obs, "ask.cycle_unknown", missing,
@@ -251,6 +275,7 @@ def observe(conn: sqlite3.Connection, today: date,
         period_starts=tuple(date.fromisoformat(d) for d in store.period_starts(conn)),
         record=store.brief(conn),
         last_input=last_input,
+        undated_reports=tuple(store.undated_reports(conn)),
     )
 
 
