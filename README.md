@@ -107,27 +107,35 @@ read a configured record (`--db` or `AMANAH_DB`), not those demo records.
 | Tests | **659**, standard-library `unittest` (`python -m unittest discover -s tests`) |
 | Dependencies | **0**. Standard library only; no requirements file. |
 | Held-out integrity failures | **0**: no recorded finding whose quote is not in her text |
-| Held-out recall | **73%** (11 of 15 expected findings), rules and model together, at 35 |
-| Held-out invented findings | **8** with rules and model together, at 35; **6** with the rules alone, at 46 (see below) |
+| Held-out recall | **73%** (11 of 15 expected findings), rules and model together, at 46 |
+| Held-out invented findings | **7** with rules and model together, at 46 (see below) |
 | Cost per narrative | **$0.000267**, gpt-4o-mini, model guard and extractor on |
 
 **Held-out evaluation.** Ten narratives with 15 expected findings, run
-with `python compare_eval.py --model` (gpt-4o-mini, temperature 0). It has
-been run twice, each time once, with nothing tuned against the result. The
-rules column alone (`python run_eval.py`, no key) is also run on every
-commit as a regression check; it changed once, at 46, and is recorded:
+with `python compare_eval.py --model` (gpt-4o-mini, temperature 0), once
+each time, with nothing tuned against the result.
+
+At commit d52b61c (part 46), 2026-12-30:
 
 | | rules | model | model + rules |
 |---|---|---|---|
-| **at commit d52b61c (part 46), 2026-12-30, rules only** | | | |
-| invented findings | **6** | not re-run | not re-run |
-| recall | 60.0% | not re-run | not re-run |
-| integrity failures | 0 | not re-run | not re-run |
-| **at commit b6c7119 (part 34, recorded at 35), 2026-12-30** | | | |
-| invented findings | 7 | 1 | **8** |
+| invented findings | 6 | 1 | **7** |
 | recall | 60.0% | 66.7% | **73.3%** |
 | integrity failures | 0 | 0 | **0** |
-| **at commit 14a, 2026-12-30 (first run)** | | | |
+
+An *invented* finding is an item and presence the hand labels do not
+contain. It is still quoted verbatim from her text, so it is never a
+fabricated quote. That is the eval's headline metric, and it is not zero.
+
+History, kept as measured:
+
+| | rules | model | model + rules |
+|---|---|---|---|
+| **at commit b6c7119 (part 34, recorded at 35)** | | | |
+| invented findings | 7 | 1 | 8 |
+| recall | 60.0% | 66.7% | 73.3% |
+| integrity failures | 0 | 0 | 0 |
+| **at commit 14a (first run)** | | | |
 | invented findings | 9 | 1 | 9 |
 | recall | 60.0% | 66.7% | 73.3% |
 | integrity failures | 0 | 0 | 0 |
@@ -135,23 +143,21 @@ commit as a regression check; it changed once, at 46, and is recorded:
 The exact output of each run is in `heldout_results_46.txt`,
 `heldout_results_35.txt` and `heldout_results.txt`.
 
-Why it changed at 46: "trying for a year" is no longer read as a symptom
-duration, so case H5's invented finding is gone. Recall unchanged.
-
-An *invented* finding is an item and presence the hand labels do not
-contain. It is still quoted verbatim from her text, so it is never a
-fabricated quote. That is the eval's headline metric, and it is not zero.
-
 What changed between the runs, and what this set can and cannot tell you:
 
-- Recall and integrity are unchanged. Invented findings fell from 9 to 8 with
-  the model on, and from 9 to 7 for the rules alone. Two invented urinary
-  findings went (H2, H6), and one invented painkiller finding came in from
-  the pooled model column (H1).
+- **35 to 46:** "trying for a year" is no longer read as a symptom duration,
+  so case H5's invented finding is gone: 7 to 6 for the rules alone, 8 to 7
+  with the model on. Recall and integrity unchanged; the model column is
+  unchanged.
+- **14a to 35:** invented findings fell from 9 to 8 with the model on, and
+  from 9 to 7 for the rules alone. Two invented urinary findings went (H2,
+  H6), and one invented painkiller finding came in from the pooled model
+  column (H1).
 - **This is no longer an unseen set.** It was first run at 14a, and three
-  rule fixes (15a–c) were made after seeing that result. The second run is
-  a fair before-and-after on the same cases, but not a fresh held-out
-  measure.
+  rule fixes (15a–c) were made after seeing that result. The later runs
+  are a fair before-and-after on the same cases, but not a fresh held-out
+  measure. The rules column alone (`python run_eval.py`, no key) is also
+  run on every commit as a regression check, never as a target.
 - The harness reads each narrative as a whole, with no question open. It
   measures extraction and the verifier. It does not exercise the answer path
   (her replies to the agent's questions, changed in 31–34) or the guard.
@@ -184,9 +190,9 @@ visit reaches the third."
   assessment.
 - **Recall is 60–73%.** A finding that is missed shows as "not mentioned",
   never as denied. The held-out set is ten synthetic cases.
-- **Invented findings exist**: 8 of 19 recorded on the held-out set with
-  the model on (at 35); 6 of 15 with the rules alone (at 46). Real quotes
-  of hers placed under an item the labels did not expect.
+- **Invented findings exist** (7 of 18 recorded on the held-out set with
+  the model on, at 46): real quotes of hers placed under an item the labels
+  did not expect.
 - **Answers to the agent's questions** are read from her words by fixed
   rules: a leading yes, or a clear no at the head of her reply (since 46, a
   negative word elsewhere is never a no); a frequency ("sometimes") or a

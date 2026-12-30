@@ -1,17 +1,79 @@
-Amanah Health: held-out evaluation, rules only, at commit 46
-Recorded 2026-12-30, at commit d52b61c (master, part 46). heldout.py unchanged since 14a.
-The run at 35 (commit b6c7119, all three columns) is in heldout_results_35.txt;
-the first run, at 14a, is in heldout_results.txt. Both are kept.
+Amanah Health: held-out evaluation at commit 46, all three columns
+Recorded 2026-12-30, at commit d52b61c (master, part 46; HEAD was 95dc46d,
+46a, which changed only README.md and this file). heldout.py unchanged since 14a.
+The run at 35 (commit b6c7119) is in heldout_results_35.txt; the first run,
+at 14a, is in heldout_results.txt. Both are kept.
 
-Why the number changed since 35: "trying for a year" is no longer read as a
-symptom duration (46), so case H5's invented finding (symptom_duration
-reported) is gone. Invented findings, rules only: 7 at 35, 6 at 46. Recall
-unchanged: 9/15 (60.0%). Integrity failures unchanged: 0.
+Run once, nothing tuned before or after.
 
-This is the rules-only regression harness, run with no key; nothing was
-tuned against it. The model columns (llm, llm + rules) were not re-run at
-46: their last measurement is the one at 35.
-Output below is the terminal output of the command, copied exactly.
+                               rules           llm   llm + rules
+                          35 -> 46      35 -> 46      35 -> 46
+INVENTED FINDINGS            7 -> 6        1 -> 1        8 -> 7
+recall                  60.0 -> 60.0  66.7 -> 66.7  73.3 -> 73.3
+integrity failures           0 -> 0        0 -> 0        0 -> 0
+
+Why it changed since 35: "trying for a year" is no longer read as a symptom
+duration (46), so case H5's invented finding (symptom_duration reported) is
+gone, from the rules column and so from llm + rules. Recall unchanged.
+Nothing is worse.
+
+Two runs are below, each the terminal output of its command, copied exactly:
+first the comparison with the model, then the rules-only run made earlier
+the same day at the same commit (for 46a), kept as it was.
+
+################################################################################
+$ python compare_eval.py --model          (key from .env; gpt-4o-mini, temperature 0)
+################################################################################
+10 held-out cases, the same cases for every column
+
+                               rules           llm   llm + rules
+INVENTED FINDINGS                  6             1             7
+recall                         60.0%         66.7%         73.3%
+integrity failures                 0             0             0
+
+== rules: 10 held-out cases ==
+  INVENTED FINDINGS:   6
+  recall:              9/15 (60.0%)
+  integrity failures:  0
+    invented  [H2] deep_dyspareunia reported
+    invented  [H2] dysmenorrhoea denied
+    invented  [H5] deep_dyspareunia denied
+    invented  [H6] movement_posture_pain reported
+    invented  [H7] analgesia_response reported
+    invented  [H10] orgasm_pain reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] deep_dyspareunia reported
+    missed    [H5] infertility reported
+    missed    [H10] orgasm_pain denied
+
+== llm: 10 held-out cases ==
+  INVENTED FINDINGS:   1
+  recall:              10/15 (66.7%)
+  integrity failures:  0
+    invented  [H1] analgesia_response denied
+    missed    [H1] analgesia_response reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] infertility reported
+
+== llm + rules: 10 held-out cases ==
+  INVENTED FINDINGS:   7
+  recall:              11/15 (73.3%)
+  integrity failures:  0
+    invented  [H1] analgesia_response denied
+    invented  [H2] deep_dyspareunia reported
+    invented  [H2] dysmenorrhoea denied
+    invented  [H5] deep_dyspareunia denied
+    invented  [H6] movement_posture_pain reported
+    invented  [H7] analgesia_response reported
+    invented  [H10] orgasm_pain reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] infertility reported
 
 ################################################################################
 $ python run_eval.py          (no key: rules only)
