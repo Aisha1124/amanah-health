@@ -11,7 +11,7 @@ from typing import Any
 import agent
 import store
 from brief import (NG73_HEADING, NG73_SOURCE, NG73_SOURCE_AR, grouped, ng73_count,
-                   ng73_not_asked, overall)
+                   ng73_not_asked, ng73_unknown, overall)
 from schema import NICE, NICE_FAMILY, NOT_ASKED_REASON, SUPPLEMENTARY, TrackedItem
 
 
@@ -84,6 +84,7 @@ def record(conn: sqlite3.Connection, today: date | None = None,
     c = agent.cycle(obs)
     reported, denied, silent = ng73_count(rec)
     not_asked = ng73_not_asked(rec)
+    unknown = ng73_unknown(rec)
     return {
         "sample": sample,
         "today": today.isoformat(),
@@ -99,8 +100,8 @@ def record(conn: sqlite3.Connection, today: date | None = None,
         "criteria": [{"item": i.value, "label": i.label, "group": GROUP[i.source],
                       "presence": overall(rec, i).value} for i in agent.PRIORITY],
         "tally": {"1.3.1": {"reported": reported, "denied": denied, "not_mentioned": silent,
-                            "not_asked": not_asked,
-                            "of": reported + denied + silent + not_asked},
+                            "not_asked": not_asked, "unknown": unknown,
+                            "of": reported + denied + silent + not_asked + unknown},
                   "1.3.2": overall(rec, TrackedItem.FAMILY_HISTORY).value},
         "guideline": {"heading": NG73_HEADING, "source": NG73_SOURCE,
                       "source_ar": NG73_SOURCE_AR},

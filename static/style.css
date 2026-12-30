@@ -61,6 +61,7 @@ button { font: inherit; cursor: pointer; }
 .mode-line, .cost-line { font-size: 11.5px; color: var(--dim); padding-inline-start: .7rem;
                          border-inline-start: 1px solid var(--edge2); }
 .cost-line { color: var(--mint); }
+.instrument .cost-line { margin: 0 0 12px; padding: 0; }
 
 /* --- states --- */
 .urgent-band {
@@ -121,6 +122,9 @@ button { font: inherit; cursor: pointer; }
 .bar.sup { height: 30px; opacity: .55; }
 .bar.reported { background: var(--mint); box-shadow: var(--glow-mint); border-color: transparent; }
 .bar.denied { background: var(--coral); box-shadow: var(--glow-coral); border-color: transparent; }
+/* Answered "I don't know": filled, but neither yes nor no. */
+.bar.unknown { background: rgba(238, 243, 240, .28); border-color: transparent; }
+.quote.unknown { color: var(--cream); }
 .tally { margin: 0; font-size: 12px; color: var(--dim); line-height: 1.7; }
 .tally b { color: var(--cream); font-weight: 400; }
 .tally-line { display: flex; gap: .7em; flex-wrap: wrap; }
@@ -403,21 +407,30 @@ button.ask:hover { border-color: rgba(79, 224, 181, .5); box-shadow: 0 0 0 1px r
 .composer { display: flex; flex-direction: column; position: sticky; bottom: 0; z-index: 5;
             padding: 12px 0 14px; background: var(--void);
             box-shadow: 0 -18px 24px -6px var(--void); }
-/* Short enough that the agent's latest reply stays readable above it. */
-.composer textarea { min-height: 56px; height: 72px; }
+/* One row: the box and a small send button. The box grows with what she
+   writes, up to a few lines; it starts one line tall. */
+.composer-main { display: flex; align-items: flex-end; gap: 8px; }
+.composer textarea { flex: 1; min-height: 0; height: auto; max-height: 160px; resize: none;
+                     padding: 9px 14px; font-size: 18px; line-height: 1.5; overflow-y: auto; }
+.composer .send { width: auto; flex: none; padding: 11px 18px; font-size: 14px;
+                  box-shadow: 0 4px 16px rgba(79, 224, 181, .28); }
 /* The box's label stays for screen readers; the question above names it. */
 .composer .field-label { position: absolute; width: 1px; height: 1px; overflow: hidden;
                          clip: rect(0 0 0 0); white-space: nowrap; }
-.composer .promise { margin-top: 6px; font-size: 12px; }
+/* Quiet, below the box: the appointment date, the count, the promises. */
+.composer-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+                  margin-top: 6px; font-size: 11.5px; color: var(--dim); }
+.composer-quiet .appt-label { font-size: 11.5px; }
+.composer-quiet input[type="date"] { width: auto; margin: 0; padding: 2px 6px; font-size: 11.5px;
+                                     background: transparent; border-color: var(--edge); }
+.composer-quiet .counter { margin-inline-start: auto; }
+.composer-quiet .promise { flex-basis: 100%; margin: 0; font-size: 11px; line-height: 1.45; }
 .context { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; padding: 8px 10px;
            border-radius: 8px; background: rgba(79, 224, 181, .07); border: 1px solid rgba(79, 224, 181, .3); }
 .context-label { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
 .context-text { flex: 1; color: var(--cream); font-size: 14px; }
 .context-clear { background: none; border: 0; color: var(--mint); font-size: 12px; }
-.composer-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px; flex-wrap: wrap; }
 .appt-label { font-size: 12px; color: var(--dim); }
-.composer-row input[type="date"] { width: auto; margin: 0; padding: 6px 8px; font-size: 13px; }
-.composer-row .counter { margin-inline-start: auto; }
 .promise { margin: 10px 0 0; font: 300 13px/1.5 var(--sans); color: var(--dim); }
 .promise.model { color: var(--coral); }
 

@@ -23,7 +23,6 @@
       <span class="pulse" aria-hidden="true"></span>
       <span class="top-label" data-i18n="topLabel"></span>
       <span id="mode-line" class="mono mode-line" hidden></span>
-      <span id="cost-line" class="mono cost-line" hidden></span>
     </div>
   </header>
 
@@ -57,15 +56,19 @@
           <button type="button" id="context-clear" class="context-clear" data-i18n="clear"></button>
         </div>
         <label for="narrative" class="field-label" data-i18n="herWords"></label>
-        <textarea id="narrative" dir="auto" rows="4" spellcheck="true"></textarea>
-        <div class="composer-row">
+        <!-- One row: her words and a small send button. -->
+        <div class="composer-main">
+          <textarea id="narrative" dir="auto" rows="1" spellcheck="true"></textarea>
+          <button id="send" type="submit" class="send" data-i18n="send"></button>
+        </div>
+        <!-- Quiet, below: the appointment date, the count, the promises. -->
+        <div class="composer-quiet">
           <label for="appointment" class="appt-label" data-i18n="nextAppointment"></label>
           <input id="appointment" type="date">
           <span id="counter" class="mono counter"></span>
+          <p class="promise" data-i18n="promise"></p>
+          <p id="promise-model" class="promise model" data-i18n="promiseModel" hidden></p>
         </div>
-        <button id="send" type="submit" class="send" data-i18n="send"></button>
-        <p class="promise" data-i18n="promise"></p>
-        <p id="promise-model" class="promise model" data-i18n="promiseModel" hidden></p>
       </form>
       <!-- The seven stages: shown inside the agent's latest reply, under
            "how I decided"; parked here, hidden, while the thread is redrawn. -->
@@ -74,6 +77,8 @@
           <div class="spotlight" aria-hidden="true"></div>
           <h2 id="instrument-title" class="instrument-title" data-i18n="howTitle"></h2>
           <p class="instrument-sub" data-i18n="howSub"></p>
+          <!-- What the model cost: this message, and this visit so far. -->
+          <p id="cost-line" class="mono cost-line" hidden></p>
           <div class="rail" aria-hidden="true"><div id="rail-fill" class="rail-fill"></div></div>
           <ol id="stages" class="stages" aria-live="polite"></ol>
         </section>

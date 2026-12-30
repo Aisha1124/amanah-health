@@ -60,7 +60,7 @@ class TheRule(unittest.TestCase):
 
     def test_only_the_whole_message_is_a_bare_reply(self):
         for text in ("yes but only sometimes", "maybe", "not really", "sometimes",
-                     "yes. Do I have endometriosis?", "no idea"):
+                     "yes. Do I have endometriosis?"):   # "no idea" is UNKNOWN: test_unknown
             with self.subTest(text=text):
                 self.assertIsNone(verifier.answer_presence(
                     I.CHRONIC_PELVIC_PAIN, text, I.CHRONIC_PELVIC_PAIN))

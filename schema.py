@@ -20,6 +20,9 @@ class Presence(str, Enum):
     REPORTED = "reported"
     DENIED = "denied"
     NOT_MENTIONED = "not_mentioned"
+    # She was asked and said she does not know ("no idea"). Not silence and
+    # not a denial: her answer, in her words, and never a gap.
+    UNKNOWN = "unknown"
     # She chose not to be asked. Not silence: a choice, and never a gap.
     NOT_ASKED = "not_asked"
 
@@ -113,13 +116,14 @@ class Finding:
                 raise TypeError(f"Finding.{name} must be {kind.__name__}")
 
     def is_substantiated(self) -> bool:
-        """True only for a reported or denied Finding that carries her words.
+        """True only for a reported, denied or unknown Finding that carries her
+        words. UNKNOWN is her answer ("no idea"), so it is something she said.
 
         Silence is not a finding, so NOT_MENTIONED is never substantiated, and
         NOT_ASKED is a choice she made, not something she said.
         Whether the quote appears verbatim in her text is the verifier's job.
         """
-        if self.presence not in (Presence.REPORTED, Presence.DENIED):
+        if self.presence not in (Presence.REPORTED, Presence.DENIED, Presence.UNKNOWN):
             return False
         return bool(self.source_quote.strip())
 

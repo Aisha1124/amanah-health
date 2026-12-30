@@ -25,6 +25,9 @@ own question about that very item (answer_presence): a bare "yes" or "no"
 to a yes/no question, or her own words to an open one. It is kept, marked
 as asked, or dropped as
   answer.partial        the quote is not her whole reply to a yes/no question
+"I don't know" / "no idea" (or لا أعرف, ما أدري), as her whole reply to any
+question asked, is UNKNOWN: never a denial. Claimed any other way, it is
+  presence.unknown_unasked
   answer.presence       the presence is not what she said ("no" is denied)
 
 Cyclicity is never taken from the candidate. cycle_of() derives it from her
@@ -378,6 +381,17 @@ def bare_reply(source: str) -> str:
     return " ".join(norm.split()).strip(" .!?؟")
 
 
+# She does not know: a whole reply from a closed list, to any question asked.
+# "No idea" is not "no": it is stored as UNKNOWN, never as a denial, and the
+# brief says "she does not know", never "not mentioned".
+_UNKNOWN = re.compile(
+    rf"(no idea|no clue|not sure|unsure|dunno|idk|don{_APOS}t know|i don{_APOS}t know|"
+    rf"i do not know|i{_APOS}m not sure|i am not sure|i have no idea|not that i know( of)?|"
+    rf"i{_APOS}m not certain|i can{_APOS}t remember|i don{_APOS}t remember|no idea at all)"
+    r"|لا اعرف|ما اعرف|مااعرف|ما بعرف|مش عارفه|مش عارف|لا ادري|ما ادري|مدري|معرفش"
+    r"|لست متاكده|مو متاكده|ما اذكر|لا اذكر|ليس لدي فكره|ما عندي فكره|ماعندي فكره")
+
+
 def answer_quote(item: TrackedItem, source: str) -> str:
     """The words of hers an answer about `item` quotes: her whole message for
     a yes/no question, its first sentence for an open one."""
@@ -395,6 +409,8 @@ def answer_presence(item: TrackedItem, source: str,
     if answering is None or item is not answering:
         return None
     reply = bare_reply(source)
+    if reply and _UNKNOWN.fullmatch(reply.replace("’", "'")):
+        return Presence.UNKNOWN   # first: "no idea" must never read as "no"
     if item in OPEN_QUESTIONS:
         if not reply or _LONE.fullmatch(reply):
             return None
@@ -452,7 +468,7 @@ def verify_one(candidate: Any, source: str,
     if item is None:
         return Dropped(candidate, "item.unknown")
     presence = _enum(Presence, candidate.get("presence"))
-    if presence not in (Presence.REPORTED, Presence.DENIED):
+    if presence not in (Presence.REPORTED, Presence.DENIED, Presence.UNKNOWN):
         return Dropped(candidate, "presence.invalid")
     quote = candidate.get("quote")
     if not isinstance(quote, str) or not quote.strip():
@@ -475,6 +491,10 @@ def verify_one(candidate: Any, source: str,
             return Dropped(candidate, "quote.clinical_claim")
         return Finding(item, presence, original, cycle_of(normalise(original)),
                        asked=True)
+    # "She does not know" comes only from her whole answer to our question:
+    # no other candidate, from the rules or a model, may claim it.
+    if presence is Presence.UNKNOWN:
+        return Dropped(candidate, "presence.unknown_unasked")
     # An open answer quoted only in part ("since I was 14" out of a longer
     # reply) is checked like any other candidate, below.
     if not on_item(item, normalise(original)):

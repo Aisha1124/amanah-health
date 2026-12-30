@@ -29,6 +29,7 @@ _STATUS = {
     Presence.DENIED: "denied",
     Presence.NOT_MENTIONED: "not mentioned",
     Presence.NOT_ASKED: "not asked",
+    Presence.UNKNOWN: "she does not know",
 }
 
 _CYCLE = {
@@ -203,12 +204,20 @@ def ng73_not_asked(brief: ClinicalBrief) -> int:
                if i.source == NICE and overall(brief, i) is Presence.NOT_ASKED)
 
 
+def ng73_unknown(brief: ClinicalBrief) -> int:
+    """NG73 1.3.1 items she was asked about and does not know. Counted apart:
+    neither reported, nor denied, nor silence."""
+    return sum(1 for i in TrackedItem
+               if i.source == NICE and overall(brief, i) is Presence.UNKNOWN)
+
+
 def overall(brief: ClinicalBrief, item: TrackedItem) -> Presence:
-    """Reported if she ever reported it, denied if she only denied it; else
-    not asked if she chose that; else not mentioned. Her own words always win:
-    if she raises an item herself, it is hers, whatever she chose."""
+    """Reported if she ever reported it, denied if she only denied it, unknown
+    if she only said she does not know; else not asked if she chose that;
+    else not mentioned. Her own words always win: if she raises an item
+    herself, it is hers, whatever she chose."""
     said = {f.presence for f in brief.substantiated() if f.item is item}
-    for presence in (Presence.REPORTED, Presence.DENIED):
+    for presence in (Presence.REPORTED, Presence.DENIED, Presence.UNKNOWN):
         if presence in said:
             return presence
     return Presence.NOT_ASKED if item in brief.not_asked else Presence.NOT_MENTIONED
@@ -226,14 +235,16 @@ NG73_SOURCE_AR = ("إرشادات NICE رقم NG73، الانتباذ البطا
 def count_section(brief: ClinicalBrief) -> Section:
     reported, denied, silent = ng73_count(brief)
     not_asked = ng73_not_asked(brief)
-    total = reported + denied + silent + not_asked
+    unknown = ng73_unknown(brief)
+    total = reported + denied + silent + not_asked + unknown
     family = _STATUS[overall(brief, TrackedItem.FAMILY_HISTORY)]
     asked = f", {not_asked} not asked" if not_asked else ""
+    known = f", {unknown} she does not know" if unknown else ""
     return Section("count", (
         (_system(NG73_HEADING),),
         (_system(f"{NICE} items: {reported} of {total} reported, {denied} denied, "
-                 f"{silent} not mentioned{asked}. A count of what she said, not an "
-                 f"assessment."),),
+                 f"{silent} not mentioned{asked}{known}. A count of what she said, "
+                 f"not an assessment."),),
         (_system(f"{NICE_FAMILY}, family history: {family}. Listed separately; "
                  f"not part of the 1.3.1 count."),),
         (_system(NG73_SOURCE),),

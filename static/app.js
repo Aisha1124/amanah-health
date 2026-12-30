@@ -18,7 +18,7 @@ const STR = {
     ownLabel: "New record — only what you have typed here", newRecord: "Start a new record",
     backSample: "Back to the sample",
     answering: "Answering:", clear: "clear", herWords: "In your own words",
-    nextAppointment: "Next appointment", send: "Send to the agent",
+    nextAppointment: "Next appointment", send: "Send",
     promise: "Your words are kept exactly as you write them. Nothing is added, nothing is diagnosed, and nothing is sent anywhere without you.",
     promiseModel: "The language model is on: what you send is also read by OpenAI to propose findings.",
     howTitle: "How it decided", howSub: "Everything the agent did, and the rule that made it do it.",
@@ -36,14 +36,14 @@ const STR = {
     today: "today", appointment: "appointment", predicted: "predicted period",
     waitUntil: (d) => `wait until ${d}`, undated: (n) => `${n} report${n === 1 ? "" : "s"}, date not given`,
     // states
-    reported: "reported", denied: "denied", not_mentioned: "not mentioned", not_asked: "not asked",
+    reported: "reported", denied: "denied", not_mentioned: "not mentioned", not_asked: "not asked", unknown: "she does not know",
     cycle: { cyclical: "cyclical", non_cyclical: "not cyclical", unclear: "unclear" },
     whenAsked: "when asked",
     changeLead: (parts) => `This message: ${parts.join("; ")}.`,
     changePart: (name, change, presence) => `${name} ${change === "added" ? "added" : "updated"} (${presence})`,
     changeHistory: "appointment history updated",
     changeNone: "This message changed nothing in your record.",
-    tally131: (t) => `${t.reported} reported · ${t.denied} denied · ${t.not_mentioned} not mentioned${t.not_asked ? ` · ${t.not_asked} not asked` : ""}`,
+    tally131: (t) => `${t.reported} reported · ${t.denied} denied · ${t.not_mentioned} not mentioned${t.not_asked ? ` · ${t.not_asked} not asked` : ""}${t.unknown ? ` · ${t.unknown} she does not know` : ""}`,
     family132: "family history:",
     // the thread
     you: "You", agent: "Amanah", thinking: "Reading what you wrote",
@@ -72,6 +72,7 @@ const STR = {
     verdict: { allowed: "allowed", refused: "refused", report: "report", urgent: "urgent" },
     category: { urgent: "urgent", diagnosis: "diagnosis", staging: "staging", treatment: "treatment" },
     tokens: (n) => `${n} tokens`, inSection: (r, s) => `${r} in ${s}`,
+    costLine: (t, usd, tt, tusd) => `model cost, this message: ${t} · ${usd} — this visit: ${tt} · ${tusd}`,
     readOnly: "read-only", appendOnlyTool: "append-only",
     rules: "rules", model: "model", notRunning: "no API key — rules only", quarantined: "quarantined: unquotable",
     toEncounters: (who) => `→ encounters · ${who}`,
@@ -104,7 +105,7 @@ const STR = {
     notMentionedGroup: (labels) => `Not mentioned yet: ${labels.join("; ")}.`,
     inAnswerTo: "in answer to:", saidTimes: (n) => `said ${n} times`,
     notAskedItem: (label) => `${label}: not asked.`, notAskedWhy: "This question was not put to her (she chose not to be asked).",
-    counts131: (t) => `NICE NG73 1.3.1 items: ${t.reported} of ${t.of} reported, ${t.denied} denied, ${t.not_mentioned} not mentioned${t.not_asked ? `, ${t.not_asked} not asked` : ""}. A count of what she said, not an assessment.`,
+    counts131: (t) => `NICE NG73 1.3.1 items: ${t.reported} of ${t.of} reported, ${t.denied} denied, ${t.not_mentioned} not mentioned${t.not_asked ? `, ${t.not_asked} not asked` : ""}${t.unknown ? `, ${t.unknown} she does not know` : ""}. A count of what she said, not an assessment.`,
     counts132: (s) => `NICE NG73 1.3.2 [2024], family history: ${s}. Listed separately; not part of the 1.3.1 count.`,
     prefYes: "She would prefer a female clinician.", prefNo: "She has no preference about the clinician's gender.",
     dateNotGiven: "date not given", sheRaised: "She raised:", told: "Told:",
@@ -119,7 +120,7 @@ const STR = {
     ownLabel: "سجلّ جديد — فقط ما كتبتِه هنا", newRecord: "ابدئي سجلًّا جديدًا",
     backSample: "العودة إلى السجلّ النموذجي",
     answering: "إجابةً عن:", clear: "إلغاء", herWords: "بكلماتكِ أنتِ",
-    nextAppointment: "الموعد القادم", send: "أرسلي إلى الوكيل",
+    nextAppointment: "الموعد القادم", send: "أرسلي",
     promise: "تُحفظ كلماتكِ كما تكتبينها تمامًا. لا يُضاف شيء، ولا يُشخَّص شيء، ولا يُرسَل شيء إلى أي مكان دون علمكِ.",
     promiseModel: "النموذج اللغوي مُفعَّل: ما ترسلينه تقرؤه أيضًا OpenAI لاقتراح النتائج.",
     howTitle: "كيف قرّر", howSub: "كل ما فعله الوكيل، والقاعدة التي جعلته يفعله.",
@@ -135,14 +136,14 @@ const STR = {
     examinedSome: (k, n) => `فُحصت في ${k} من ${n}.`, examinedUnknown: "لم يُسجَّل قط إن كانت قد فُحصت.",
     today: "اليوم", appointment: "الموعد", predicted: "الدورة المتوقعة",
     waitUntil: (d) => `انتظار حتى ${d}`, undated: (n) => `${n} ${n === 1 ? "تقرير" : "تقارير"}، دون تاريخ`,
-    reported: "مُبلَّغ عنه", denied: "نفته", not_mentioned: "لم يُذكر", not_asked: "لم يُسأل",
+    reported: "مُبلَّغ عنه", denied: "نفته", not_mentioned: "لم يُذكر", not_asked: "لم يُسأل", unknown: "لا تعرف",
     cycle: { cyclical: "دوري", non_cyclical: "غير دوري", unclear: "غير واضح" },
     whenAsked: "عند سؤالها",
     changeLead: (parts) => `هذه الرسالة: ${parts.join("؛ ")}.`,
     changePart: (name, change, presence) => `${change === "added" ? "أُضيف" : "حُدِّث"}: ${name} (${presence})`,
     changeHistory: "حُدِّث تاريخ المواعيد",
     changeNone: "لم تغيّر هذه الرسالة شيئًا في سجلّكِ.",
-    tally131: (t) => `${t.reported} مُبلَّغ · ${t.denied} منفي · ${t.not_mentioned} لم يُذكر${t.not_asked ? ` · ${t.not_asked} لم يُسأل` : ""}`,
+    tally131: (t) => `${t.reported} مُبلَّغ · ${t.denied} منفي · ${t.not_mentioned} لم يُذكر${t.not_asked ? ` · ${t.not_asked} لم يُسأل` : ""}${t.unknown ? ` · ${t.unknown} لا تعرف` : ""}`,
     family132: "التاريخ العائلي:",
     you: "أنتِ", agent: "أمانة", thinking: "أقرأ ما كتبتِه",
     howIDecided: "كيف قرّرتُ",
@@ -169,6 +170,7 @@ const STR = {
     verdict: { allowed: "مسموح", refused: "مرفوض", report: "إفادة", urgent: "عاجل" },
     category: { urgent: "عاجل", diagnosis: "سؤال تشخيص", staging: "سؤال مرحلة", treatment: "سؤال علاج" },
     tokens: (n) => `${n} رمز`, inSection: (r, s) => `${r} في ${s}`,
+    costLine: (t, usd, tt, tusd) => `تكلفة النموذج لهذه الرسالة: ${t} · ${usd} — لهذه الزيارة: ${tt} · ${tusd}`,
     readOnly: "قراءة فقط", appendOnlyTool: "إضافة فقط",
     rules: "القواعد", model: "النموذج", notRunning: "لا مفتاح للنموذج — القواعد فقط", quarantined: "معزول: لا يُقتبس",
     toEncounters: (who) => `← المواعيد · ${who}`,
@@ -200,7 +202,7 @@ const STR = {
     notMentionedGroup: (labels) => `لم يُذكر بعد: ${labels.join("؛ ")}.`,
     inAnswerTo: "إجابةً عن:", saidTimes: (n) => `قالته ${n} مرات`,
     notAskedItem: (label) => `${label}: لم يُسأل.`, notAskedWhy: "لم يُطرح عليها هذا السؤال (اختارت ألا تُسأل).",
-    counts131: (t) => `معايير NICE NG73 1.3.1: ${t.reported} من ${t.of} مُبلَّغ، ${t.denied} منفي، ${t.not_mentioned} لم يُذكر${t.not_asked ? `، ${t.not_asked} لم يُسأل` : ""}. عدٌّ لما قالته، وليس تقييمًا.`,
+    counts131: (t) => `معايير NICE NG73 1.3.1: ${t.reported} من ${t.of} مُبلَّغ، ${t.denied} منفي، ${t.not_mentioned} لم يُذكر${t.not_asked ? `، ${t.not_asked} لم يُسأل` : ""}${t.unknown ? `، ${t.unknown} لا تعرف` : ""}. عدٌّ لما قالته، وليس تقييمًا.`,
     counts132: (s) => `NICE NG73 1.3.2 [2024]، التاريخ العائلي: ${s}. مُدرج على حدة؛ ليس جزءًا من عدّ 1.3.1.`,
     prefYes: "تفضّل أن تكون الطبيبة امرأة.", prefNo: "لا تفضيل لديها بشأن جنس الطبيب.",
     dateNotGiven: "دون تاريخ", sheRaised: "أثارت:", told: "قيل لها:",
@@ -313,7 +315,11 @@ function showMode() {
   $("mode-line").textContent = T().rulesOnly;
   $("mode-line").hidden = live || !state.record;
   $("promise-model").hidden = !live;
-  $("cost-line").textContent = `${T().tokens(state.tokens.toLocaleString())} · $${state.usd.toFixed(6)}`;
+  // In "How I decided": what this message cost the model, and this visit so far.
+  const c = state.result && state.result.cost;
+  const mine = c ? c.prompt_tokens + c.completion_tokens : 0;
+  $("cost-line").textContent = T().costLine(T().tokens(mine.toLocaleString()), `$${(c ? c.usd : 0).toFixed(6)}`,
+                                            T().tokens(state.tokens.toLocaleString()), `$${state.usd.toFixed(6)}`);
   $("cost-line").hidden = !live || state.tokens === 0;
 }
 
@@ -468,7 +474,7 @@ function renderBrief(rec) {
     for (const it of view.items) {
       const item = el("div", { cls: "brief-item" }, el("div", { cls: "label lit", text: named(it.item) }));
       for (const f of it.entries) {
-        item.append(el("p", { cls: `quote ${f.presence === "denied" ? "denied" : ""}`, dir: "auto" },
+        item.append(el("p", { cls: `quote ${f.presence === "reported" ? "" : f.presence}`.trim(), dir: "auto" },
           document.createTextNode(`“${f.quote}”`),
           el("span", { cls: "meta", text: `${t[f.presence]}${f.cycle_relation !== "unclear" ? " · " + t.cycle[f.cycle_relation] : ""}${f.asked ? " · " + t.whenAsked : ""}${f.times > 1 ? " · " + t.saidTimes(f.times) : ""}` })));
         // "yes" alone is not evidence: the question it answered, as she was asked it.
@@ -1075,14 +1081,25 @@ async function send(text) {
 }
 
 function updateCounter() {
-  const n = $("narrative").value.length;
+  const box = $("narrative");
+  const n = box.value.length;
   $("counter").textContent = `${n.toLocaleString()} / ${LIMIT.toLocaleString()}`;
   $("counter").classList.toggle("over", n > LIMIT);
+  // One row to start; it grows with what she writes (CSS caps it).
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight + 2}px`;
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
   $("composer").addEventListener("submit", (e) => { e.preventDefault(); send($("narrative").value); });
   $("narrative").addEventListener("input", updateCounter);
+  // Enter sends; Shift+Enter is a new line. Never mid-composition (Arabic IMEs).
+  $("narrative").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !$("send").disabled) {
+      e.preventDefault();
+      send($("narrative").value);
+    }
+  });
   $("download").addEventListener("click", downloadBrief);
   $("new-record").addEventListener("click", () => switchRecord("/record/new"));
   $("back-sample").addEventListener("click", () => switchRecord("/record/sample"));

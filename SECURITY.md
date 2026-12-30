@@ -178,6 +178,18 @@ it (`answer.partial`), or move it to another item (`quote.off_item`).
 Anything longer than a bare reply ("yes, my pelvis aches all the time") goes
 through the usual rules.
 
+## "I don't know" is an answer, not silence and not a denial
+
+`Presence.UNKNOWN` is set only when her **whole** reply to the planner's own
+question is a "don't know" phrase from a closed list: "no idea", "I don't
+know", "not sure", لا أعرف, ما أدري, مدري and similar. It is checked before
+yes and no, so "no idea" can never read as "no". The brief says "she does
+not know", never "not mentioned"; the NICE count lists it separately; the
+planner treats it as answered and does not ask again. A later report still
+outranks it, so her own words win. A candidate that claims UNKNOWN any
+other way, from the rules or a model, is dropped as
+`presence.unknown_unasked`.
+
 ## Cyclicity comes from her words
 
 The model may propose a cycle relation, but `verifier.cycle_of` decides it

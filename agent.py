@@ -1,7 +1,8 @@
 """Goal-conditioned deterministic planner over a finite action space.
 
 Goal         a clinically sufficient record by her appointment date D:
-             every NICE NG73 item (1.3.1 and 1.3.2) reported or denied
+             every NICE NG73 item (1.3.1 and 1.3.2) reported, denied, or
+             answered "I don't know" (UNKNOWN: an answer, never a gap)
 Observation  her record, the NG73 rubric, her cycle phase, days to D
 Gap          declarative: goal items minus observed items
 Policy       decide(observation) -> Decision. A pure function: no I/O, no
@@ -17,7 +18,7 @@ record carries the language of her most recent input; only then English.
 
   escalate.no_appointment   no appointment after today in the record: book
                             one, and take the brief as it stands to it
-  brief.goal_met            every NG73 item is reported or denied
+  brief.goal_met            every NG73 item is reported, denied or not known
   brief.deadline            D is within BRIEF_LEAD_DAYS: brief now, gaps shown
   ask.now                   some NG73 gap item is no better asked later, or
                             a clinician report has no date (asked, never guessed)
@@ -241,8 +242,8 @@ _EXPLAIN = {
         "ما تبقّى يُجاب عنه أفضل أثناء الدورة، لكن دورتكِ القادمة متوقعة بعد موعدكِ، "
         "لذا أسأل الآن."),
     "brief.goal_met": lambda f: Said(
-        "Every NICE question has an answer, yes or no. Your brief is ready.",
-        "لكل سؤال من أسئلة NICE إجابة، نعم أو لا. ملخّصكِ جاهز."),
+        "Every NICE question has an answer. Your brief is ready.",
+        "لكل سؤال من أسئلة NICE إجابة. ملخّصكِ جاهز."),
     "brief.deadline": lambda f: Said(
         "Your appointment is very close, so the brief goes now. Anything not yet "
         "answered shows as not mentioned.",
@@ -341,7 +342,7 @@ def _decide(obs: Observation, failed: list) -> Decision:
     if D is None or D <= today:
         reported, denied, silent = ng73_count(obs.record)
         still = (f" Still not mentioned: {_names(missing)}." if missing
-                 else " Every NG73 item is reported or denied.")
+                 else " Every NG73 item is reported, denied or not known.")
         return Decision(Action.ESCALATE, "escalate.no_appointment",
                         f"No appointment after today is in the record, so there "
                         f"is no date to plan towards. Two actions: book an "
@@ -356,7 +357,7 @@ def _decide(obs: Observation, failed: list) -> Decision:
     days = (D - today).days
     if not missing:
         return Decision(Action.BRIEF, "brief.goal_met",
-                        f"Every NG73 item is reported or denied, {days} days "
+                        f"Every NG73 item is reported, denied or not known, {days} days "
                         f"before the appointment on {D}.", language=lang)
     n = len(missing)
     failed.append(("brief.goal_met", Said(
