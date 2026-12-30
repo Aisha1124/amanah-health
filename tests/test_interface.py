@@ -194,6 +194,25 @@ class Walkthrough(unittest.TestCase):
                     self.assertNotIn(form, text)
 
 
+class HerMessageAtOnceAndTheAgentThinking(unittest.TestCase):
+    def test_her_message_is_in_the_thread_before_the_request(self):
+        send = JS[JS.index("async function send(text)"):JS.index("function updateCounter")]
+        shown = send.index("state.thread.push(mine, thinking);")
+        self.assertLess(shown, send.index('await api("POST", "/narrative", body)'))
+        self.assertLess(send.index("renderThread();"), send.index('await api("POST", "/narrative", body)'))
+        self.assertEqual(send.count('who: "her"'), 1)   # pushed once, not again on reply
+
+    def test_the_thinking_line_is_replaced_by_the_reply(self):
+        self.assertIn("state.thread = state.thread.filter((m) => m !== thinking);", JS)
+        self.assertIn('thinking: "Reading what you wrote"', JS)
+        self.assertIn('if (m.thinking) {', JS)
+        self.assertIn(".thinking-dot", CSS)
+
+    def test_a_failed_send_takes_her_message_back(self):
+        self.assertIn("state.thread = state.thread.filter((m) => m !== mine && m !== thinking);", JS)
+        self.assertIn('$("narrative").value = text;', JS)
+
+
 class SampleRecord(unittest.TestCase):
     def test_label_only_when_the_record_is_the_sample(self):
         self.assertIn("Sample record — a woman already dismissed three times", JS)

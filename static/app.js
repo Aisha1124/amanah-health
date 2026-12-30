@@ -46,7 +46,7 @@ const STR = {
     tally131: (t) => `${t.reported} reported · ${t.denied} denied · ${t.not_mentioned} not mentioned${t.not_asked ? ` · ${t.not_asked} not asked` : ""}`,
     family132: "family history:",
     // the thread
-    you: "You", agent: "Amanah",
+    you: "You", agent: "Amanah", thinking: "Reading what you wrote",
     replyAsk: "Thank you. When you're ready:", tapHint: "Tap a question to answer it here.",
     replyWait: (d) => `Thank you. Some questions are best answered during your period, so I'll ask them on ${d}.`,
     replyRefusedWait: "Your next period comes after your appointment, so I'll ask now:",
@@ -140,7 +140,7 @@ const STR = {
     changeNone: "لم تغيّر هذه الرسالة شيئًا في سجلّكِ.",
     tally131: (t) => `${t.reported} مُبلَّغ · ${t.denied} منفي · ${t.not_mentioned} لم يُذكر${t.not_asked ? ` · ${t.not_asked} لم يُسأل` : ""}`,
     family132: "التاريخ العائلي:",
-    you: "أنتِ", agent: "أمانة",
+    you: "أنتِ", agent: "أمانة", thinking: "أقرأ ما كتبتِه",
     replyAsk: "شكرًا لكِ. حين تكونين مستعدة:", tapHint: "اضغطي على سؤال للإجابة عنه هنا.",
     replyWait: (d) => `شكرًا لكِ. بعض الأسئلة تكون إجابتها أدق أثناء الدورة، لذا سأطرحها في ${d}.`,
     replyRefusedWait: "دورتكِ القادمة تأتي بعد موعدكِ، لذا سأسأل الآن:",
@@ -542,6 +542,12 @@ function renderThread() {
       li.append(words(m.text));
       return li;
     }
+    if (m.thinking) {
+      // The agent at work: a live marker, not just a disabled button.
+      return el("li", { cls: "msg agent thinking", attrs: { "aria-busy": "true" } },
+        el("span", { cls: "thinking-dot", attrs: { "aria-hidden": "true" } }),
+        el("span", { text: t.thinking }));
+    }
     const li = el("li", { cls: `msg agent ${m.urgent ? "urgent" : ""}` });
     if (m.text) li.append(el("p", { text: m.text, dir: "auto" }));
     if (m.ack) li.append(el("p", { text: t[m.ack] }));
@@ -556,16 +562,21 @@ function nothingToAsk(d) {
   return Boolean(d) && !(d.prompts.length || (d.choices || []).length);
 }
 
+// The newest message in view, just above the composer.
+function revealLatest() {
+  const last = $("thread").lastElementChild;
+  if (!last) return;
+  const over = last.getBoundingClientRect().bottom - $("composer").getBoundingClientRect().top + 12;
+  if (over > 0) window.scrollBy({ top: over, behavior: reduced ? "auto" : "smooth" });
+}
+
 function revealAfterReply(d) {
   const go = () => {
     if (nothingToAsk(d)) {
       $("brief").scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
       return;
     }
-    const last = $("thread").lastElementChild;
-    if (!last) return;
-    const over = last.getBoundingClientRect().bottom - $("composer").getBoundingClientRect().top + 12;
-    if (over > 0) window.scrollBy({ top: over, behavior: reduced ? "auto" : "smooth" });
+    revealLatest();
   };
   // After the seven stages have lit, so the page does not move under them.
   setTimeout(go, reduced ? 0 : STAGES.length * STEP + 120);
@@ -945,13 +956,25 @@ async function send(text) {
   if (!text.trim()) { showError(T().emptyNarrative); return; }
   if (text.length > LIMIT) { showError(T().overCap); return; }
   button.disabled = true;
-  const context = state.context;
+  const context = state.context, contextItem = state.contextItem;
+  const body = { narrative: text };
+  if ($("appointment").value) body.appointment = $("appointment").value;
+  if (contextItem) body.answering = contextItem;
+  const first = state.thread.filter((m) => m.who === "her").length === 0;
+  // Her words appear the moment she sends them, and the agent shows it is
+  // working until its reply takes that place.
+  const mine = { who: "her", text, context };
+  const thinking = { who: "agent", thinking: true };
+  state.thread.push(mine, thinking);
+  $("narrative").value = "";
+  clearContext();
+  updateCounter();
+  renderThread();
+  revealLatest();
   try {
-    const body = { narrative: text };
-    if ($("appointment").value) body.appointment = $("appointment").value;
-    if (state.contextItem) body.answering = state.contextItem;
     runningStages();
     const result = await api("POST", "/narrative", body);
+    state.thread = state.thread.filter((m) => m !== thinking);
     state.prevResult = state.result;   // what "unchanged" compares against
     state.result = result;
     const stored = result.stages.find((s) => s.name === "store");
@@ -962,10 +985,9 @@ async function send(text) {
       state.usd += result.cost.usd;
     }
     // Default the interface from her first message; never override her choice.
-    if (!state.langChosen && state.thread.filter((m) => m.who === "her").length === 0) {
+    if (!state.langChosen && first) {
       state.lang = result.language === "ar" ? "ar" : "en";
     }
-    state.thread.push({ who: "her", text, context });
     const guard = result.stages[0];
     const urgent = guard ? guard.sentences.find((s) => s.verdict === "urgent") : null;
     $("urgent-band").hidden = !urgent;
@@ -979,12 +1001,17 @@ async function send(text) {
     await refresh();
     const plan = result.stages.find((s) => s.name === "plan");
     if (plan) state.thread.push(agentReplyFromDecision(plan.decision));
-    $("narrative").value = "";
-    clearContext();
     setLang(state.lang);
     renderStages(result);
     revealAfterReply(plan ? plan.decision : null);
   } catch (err) {
+    // Nothing was recorded: her message leaves the thread and goes back into
+    // the box, with the question it answered, so she can send it again.
+    state.thread = state.thread.filter((m) => m !== mine && m !== thinking);
+    renderThread();
+    $("narrative").value = text;
+    if (context) setContext(context, contextItem);
+    updateCounter();
     // Nothing ran to show: back to the last message's stages, or to none.
     if (state.result) renderStages(state.result, false); else silentStages();
     showError(err.status === 429 ? T().tooMany : err.message);

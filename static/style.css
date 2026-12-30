@@ -354,6 +354,11 @@ input[type="date"] { width: 100%; padding: 10px 12px; font: 400 15px var(--sans)
 .msg-context { margin: 0 0 6px; font: 400 12px var(--sans); color: var(--dim); }
 .msg.agent { padding: 2px 2px; font: 300 14px/1.6 var(--sans); color: var(--dim); }
 .msg.agent p { margin: 0 0 6px; }
+/* The agent at work: its own line in the thread, with a live marker. */
+.msg.agent.thinking { display: flex; align-items: center; gap: 10px; color: var(--cream); }
+.thinking-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); flex: none;
+                box-shadow: var(--glow-mint); animation: pulse 900ms var(--ease) infinite; }
+.msg.agent.thinking span:last-child::after { content: " …"; color: var(--mint); }
 .msg.agent.urgent p { color: var(--coral); font-weight: 500; }
 .asks { display: grid; gap: 6px; margin: 6px 0; }
 .ask { text-align: start; padding: 8px 12px; border-radius: 8px; color: var(--cream);
