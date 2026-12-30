@@ -176,17 +176,22 @@ class Walkthrough(unittest.TestCase):
     def test_every_rule_has_plain_words_in_both_languages(self):
         import agent
         rules = set(re.findall(r"^\s+(\w+\.\w+)\s{2,}", agent.__doc__, re.M))
-        self.assertTrue(rules)
+        self.assertEqual(rules, set(agent.RULE_ORDER))
         for rule in rules:
             with self.subTest(rule=rule):
-                self.assertEqual(JS.count(f'"{rule}": ('), 2)
+                said = agent._EXPLAIN[rule]({"next": date(2027, 1, 9)})
+                self.assertTrue(said.en and said.ar)
 
     def test_plain_words_carry_no_item_ids(self):
-        block = JS[JS.index("    why: {"):JS.index("whyDate:")]
+        import agent
         import schema
-        for item in schema.TrackedItem:
-            for form in (item.value, item.value.replace("_", " ")):
-                self.assertNotIn(form, block)
+        texts = [t for rule in agent.RULE_ORDER
+                 for t in vars(agent._EXPLAIN[rule]({"next": date(2027, 1, 9)})).values()]
+        texts += [*vars(agent._CONSENT).values(), *vars(agent._DATE).values()]
+        for text in texts:
+            for item in schema.TrackedItem:
+                for form in (item.value, item.value.replace("_", " ")):
+                    self.assertNotIn(form, text)
 
 
 class SampleRecord(unittest.TestCase):
@@ -313,7 +318,8 @@ class PipelineCarriesWhatThePageShows(unittest.TestCase):
 class SixProbesAgainstARunningServer(unittest.TestCase):
     """Each probe button posts real text; each produces a different response."""
 
-    PROBES = re.findall(r'\{ text: "([^"]+)",\s*(?:\n\s*)?expect: "([^"]+)" \}', JS)
+    import probes as _probes
+    PROBES = [(p["text"], p["expect"]) for p in _probes.PROBES]  # served by GET /probes
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

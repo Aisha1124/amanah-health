@@ -243,7 +243,9 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
     checked = generator._enforce(candidates, narrative, answering)
     end({"n": 3, "name": "enforce",
          "kept": [views.finding(f) for f in checked.findings],
-         "dropped": [{"reason": d.reason, **views.candidate(d.candidate)}
+         # "claim": what the drop struck out, the cyclicity it claimed or the quote
+         "dropped": [{"reason": d.reason, **views.candidate(d.candidate),
+                      "claim": "cyclicity" if d.reason == "cyclicity.unsupported" else "quote"}
                      for d in checked.dropped]})
 
     _begin(on_event, 4, "store")
@@ -310,12 +312,24 @@ def why_nothing(narrative: str, candidates: list,
     """
     item = answering.value if answering else None
     if candidates:
-        return {"rule": "store.all_dropped", "proposed": len(candidates), "item": item}
+        n = len(candidates)
+        return {"rule": "store.all_dropped", "proposed": n, "item": item, "text": {
+            "en": f"{n} proposed, and every one was dropped at enforce, for the "
+                  f"reasons shown there.",
+            "ar": f"اقتُرح {n}، وأُسقط كلٌّ منها عند الإنفاذ، للأسباب المبيّنة هناك."}}
     if answering is not None and answering not in verifier.YES_NO_QUESTIONS:
-        return {"rule": "answer.open_question", "item": item}
+        return {"rule": "answer.open_question", "item": item, "text": {
+            "en": "This question needs an answer in your own words. A yes or no on "
+                  "its own does not answer it.",
+            "ar": "هذا السؤال يحتاج إلى إجابة بكلماتكِ. لا تكفي نعم أو لا وحدها."}}
     if answering is not None:
-        return {"rule": "answer.not_yes_no", "item": item}
-    return {"rule": "store.no_item_matched", "item": None}
+        return {"rule": "answer.not_yes_no", "item": item, "text": {
+            "en": "Not a plain yes or no, and none of the words matched one of the "
+                  "twelve items.",
+            "ar": "ليست نعم أو لا صريحة، ولم تطابق أي كلمة أحد المعايير الاثني عشر."}}
+    return {"rule": "store.no_item_matched", "item": None, "text": {
+        "en": "None of the words matched one of the twelve items.",
+        "ar": "لم تطابق أي كلمة أحد المعايير الاثني عشر."}}
 
 
 def _counts(conn: sqlite3.Connection) -> dict:

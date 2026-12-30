@@ -34,8 +34,17 @@ def candidate(c: Any) -> dict:
     return {k: c.get(k) for k in ("item", "presence", "quote", "cycle_relation")}
 
 
+def said(s: agent.Said | None) -> dict | None:
+    return None if s is None else {"en": s.en, "ar": s.ar}
+
+
 def decision(d: agent.Decision) -> dict:
     return {"action": d.action.value, "rule": d.rule, "rationale": d.rationale,
+            "explanation": said(d.explanation), "refused_wait": d.refused_wait,
+            # every action not chosen, with the rule(s) that ruled it out
+            "ruled_out": [{"action": r.action.value, "rules": list(r.rules),
+                           "reached": r.reached, "reason": said(r.reason)}
+                          for r in d.ruled_out],
             "questions": [i.value for i in d.questions], "prompts": list(d.prompts),
             "prompt_items": [i.value if i else None for i in d.prompt_items],
             "dates_for": list(d.dates_for),

@@ -92,7 +92,8 @@ class Api(Running):
         self.assertEqual([s["name"] for s in data["stages"]],
                          ["guard", "extract", "enforce", "store", "plan", "verify", "render"])
         enforce = data["stages"][2]
-        self.assertIn({"reason": "enforce.not_literal", **FABRICATED, "cycle_relation": None},
+        self.assertIn({"reason": "enforce.not_literal", **FABRICATED, "cycle_relation": None,
+                       "claim": "quote"},
                       enforce["dropped"])
         self.assertTrue(enforce["kept"])
         self.assertNotIn(FABRICATED["quote"], data["stages"][6]["brief"])

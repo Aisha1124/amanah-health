@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import sqlite3
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from enum import Enum
 
@@ -159,10 +159,33 @@ class Observation:
 
 
 @dataclass(frozen=True)
+class Said:
+    """Words for her to read, in both languages, written by the rule itself."""
+    en: str
+    ar: str
+
+
+@dataclass(frozen=True)
+class RuledOut:
+    """An action the planner did not choose, and why, from the rules.
+
+    `rules` were checked, in order, and did not hold; or, when the action's
+    rules come after the one that decided, `rules` is that deciding rule and
+    the action was never reached. Either way the reason is the planner's."""
+    action: Action
+    rules: tuple[str, ...]
+    reason: Said
+    reached: bool
+
+
+@dataclass(frozen=True)
 class Decision:
     action: Action
     rule: str
     rationale: str
+    explanation: Said | None = None      # the rationale, in words she reads
+    ruled_out: tuple[RuledOut, ...] = () # every action not chosen, and why
+    refused_wait: bool = False           # wait.refused: asking now, from recall
     questions: tuple[TrackedItem, ...] = ()
     prompts: tuple[str, ...] = ()   # the questions as she will read them
     prompt_items: tuple[TrackedItem | None, ...] = ()  # each prompt's item; None: a date
@@ -217,6 +240,67 @@ def language(obs: Observation) -> str:
     return "en"
 
 
+# --- words she reads ----------------------------------------------------------
+# Each rule writes these itself, from the facts it tested, beside its rationale.
+# No item ids and no planner vocabulary: the rationale keeps those.
+
+_MONTHS_AR = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو",
+              "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
+_DIGITS_AR = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+
+
+def _day_en(d: date) -> str:
+    return f"{d.day} {d.strftime('%b')} {d.year}"
+
+
+def _day_ar(d: date) -> str:
+    return f"{d.day} {_MONTHS_AR[d.month - 1]} {d.year}".translate(_DIGITS_AR)
+
+
+def _n_ar(n: int) -> str:
+    return str(n).translate(_DIGITS_AR)
+
+
+_EXPLAIN = {
+    "ask.now": lambda f: Said(
+        "These have not come up yet, and today is as good a time to answer them as later.",
+        "لم تُذكر هذه بعد، واليوم وقت مناسب للإجابة عنها مثل أي وقت لاحق."),
+    "ask.cycle_unknown": lambda f: Said(
+        "Some of these are best answered during a period, but there are not yet two "
+        "period dates to tell when your next one is, so I'm asking now.",
+        "بعض هذه يُجاب عنه أفضل أثناء الدورة، لكن لا يوجد بعدُ تاريخان للدورة لمعرفة "
+        "موعد دورتكِ القادمة، لذا أسأل الآن."),
+    "wait.next_period": lambda f: Said(
+        f"What is left is best answered during your period. Your next one is expected on "
+        f"{_day_en(f['next'])}, before your appointment, so I'll ask then.",
+        f"ما تبقّى يُجاب عنه أفضل أثناء الدورة. دورتكِ القادمة متوقعة في "
+        f"{_day_ar(f['next'])}، قبل موعدكِ، لذا سأسأل حينها."),
+    "wait.refused": lambda f: Said(
+        "What is left is best answered during a period, but your next one is expected "
+        "after your appointment, so I'm asking now.",
+        "ما تبقّى يُجاب عنه أفضل أثناء الدورة، لكن دورتكِ القادمة متوقعة بعد موعدكِ، "
+        "لذا أسأل الآن."),
+    "brief.goal_met": lambda f: Said(
+        "Every NICE question has an answer, yes or no. Your brief is ready.",
+        "لكل سؤال من أسئلة NICE إجابة، نعم أو لا. ملخّصكِ جاهز."),
+    "brief.deadline": lambda f: Said(
+        "Your appointment is very close, so the brief goes now. Anything not yet "
+        "answered shows as not mentioned.",
+        "موعدكِ قريب جدًا، لذا يُرسَل الملخّص الآن. ما لم يُجب عنه بعد يظهر على أنه لم يُذكر."),
+    "escalate.no_appointment": lambda f: Said(
+        "There is no appointment in the record yet. Book one, and take the brief as it stands.",
+        "لا يوجد موعد في السجلّ بعد. احجزي موعدًا، وخذي الملخّص كما هو."),
+}
+_CONSENT = Said("Questions about sex are only asked with your permission.",
+                "لا تُطرح أسئلة عن العلاقة الجنسية إلا بإذنكِ.")
+_DATE = Said("One question asks when an appointment was, because the date was not given.",
+             "أحد الأسئلة عن تاريخ موعد، لأن التاريخ لم يُذكر.")
+
+
+def _join(*said: Said) -> Said:
+    return Said(" ".join(s.en for s in said), " ".join(s.ar for s in said))
+
+
 def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
     """At most MAX_QUESTIONS: NG73 items first, then supplementary. If a
     clinician report has no date, one slot is kept for asking it.
@@ -226,11 +310,13 @@ def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
     """
     ordered = [i for i in PRIORITY if i in items]
     choices = []
+    said = [_EXPLAIN[rule]({})]
     if obs.sensitive_consent != "yes":
         withheld = [i for i in ordered if i in SENSITIVE_ITEMS]
         ordered = [i for i in ordered if i not in SENSITIVE_ITEMS]
         if withheld and obs.sensitive_consent is None:
             choices.append("sensitive_questions")
+            said.append(_CONSENT)
             why = (f"{why} {_names(withheld)} would need a question about sex: "
                    f"asking her permission first, not the question.").strip()
     if obs.female_clinician is None:
@@ -240,12 +326,14 @@ def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
     queue = (goal + dates + [("item", i) for i in ordered
                              if i not in GOAL])[:MAX_QUESTIONS]
     if dates:
+        said.append(_DATE)
         why = (f"{why} Appointment date not given for what {dates[0][1]} said; "
                f"asking, not guessing.").strip()
     lang = language(obs)
     prompts = tuple(QUESTIONS[x][lang] if kind == "item"
                     else DATE_QUESTION[lang].format(who=x) for kind, x in queue)
-    return Decision(Action.ASK_NOW, rule, why, prompts=prompts,
+    return Decision(Action.ASK_NOW, rule, why, explanation=_join(*said),
+                    refused_wait=rule == "wait.refused", prompts=prompts,
                     prompt_items=tuple(x if kind == "item" else None for kind, x in queue),
                     questions=tuple(x for kind, x in queue if kind == "item"),
                     dates_for=tuple(x for kind, x in queue if kind == "date"),
@@ -254,7 +342,39 @@ def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
 
 # --- the policy --------------------------------------------------------------
 
+# The rules in the order decide() checks them; the first that holds decides.
+RULE_ORDER = ("escalate.no_appointment", "brief.goal_met", "brief.deadline", "ask.now",
+              "ask.cycle_unknown", "wait.next_period", "wait.refused")
+RULE_ACTION = {"escalate.no_appointment": Action.ESCALATE, "brief.goal_met": Action.BRIEF,
+               "brief.deadline": Action.BRIEF, "ask.now": Action.ASK_NOW,
+               "ask.cycle_unknown": Action.ASK_NOW, "wait.next_period": Action.WAIT_UNTIL,
+               "wait.refused": Action.ASK_NOW}
+
+
 def decide(obs: Observation) -> Decision:
+    """The decision, with every action it did not choose and the rule that
+    ruled each one out. A rule that is checked and does not hold says why,
+    in its own words, from the facts it tested."""
+    failed: list[tuple[str, Said]] = []
+    d = _decide(obs, failed)
+    if d.explanation is None:
+        d = replace(d, explanation=_EXPLAIN[d.rule]({"next": d.until}))
+    ruled_out = []
+    for action in Action:
+        if action is d.action:
+            continue
+        mine = [(r, s) for r, s in failed if RULE_ACTION[r] is action]
+        if mine:
+            ruled_out.append(RuledOut(action, tuple(r for r, _ in mine),
+                                      _join(*(s for _, s in mine)), reached=True))
+        else:
+            ruled_out.append(RuledOut(action, (d.rule,), Said(
+                f"Not reached: {d.rule} decided first.",
+                f"لم يُبلغ: حسمت {d.rule} الأمر أولًا."), reached=False))
+    return replace(d, ruled_out=tuple(ruled_out))
+
+
+def _decide(obs: Observation, failed: list) -> Decision:
     lang = language(obs)
     D, today = obs.appointment, obs.today
     missing = gap(obs)
@@ -270,16 +390,26 @@ def decide(obs: Observation) -> Decision:
                         f"denied, {silent} not mentioned.{still} A brief from an "
                         f"incomplete record is better than arriving with nothing.",
                         offer_brief=True, language=lang)
+    failed.append(("escalate.no_appointment", Said(
+        f"An appointment is booked for {_day_en(D)}.",
+        f"يوجد موعد محجوز في {_day_ar(D)}.")))
     days = (D - today).days
     if not missing:
         return Decision(Action.BRIEF, "brief.goal_met",
                         f"Every NG73 item is reported or denied, {days} days "
                         f"before the appointment on {D}.", language=lang)
+    n = len(missing)
+    failed.append(("brief.goal_met", Said(
+        f"{n} of the NICE items {'is' if n == 1 else 'are'} not answered yet.",
+        f"{_n_ar(n)} من معايير NICE لم يُجب عنها بعد.")))
     if days <= BRIEF_LEAD_DAYS:
         return Decision(Action.BRIEF, "brief.deadline",
                         f"The appointment is on {D}, {days} day(s) away. The "
                         f"brief goes now; still not mentioned: {_names(missing)}.",
                         language=lang)
+    failed.append(("brief.deadline", Said(
+        f"The appointment is {days} days away, not within {BRIEF_LEAD_DAYS} day.",
+        f"الموعد بعد {_n_ar(days)} يومًا، وليس خلال يوم واحد.")))
 
     c = cycle(obs)
     in_period = c is not None and c.day <= PERIOD_DAYS
@@ -291,12 +421,18 @@ def decide(obs: Observation) -> Decision:
                if now_ok else "")
         return _ask(obs, "ask.now", now_ok + [i for i in extra if i not in missing],
                     why + when)
+    failed.append(("ask.now", Said(
+        "Everything left is best answered during a period, and you are not in one now.",
+        "كل ما تبقّى يُجاب عنه أفضل أثناء الدورة، ولستِ فيها الآن.")))
     # Every remaining gap item is period-bound and she is not in her period.
     if c is None:
         return _ask(obs, "ask.cycle_unknown", missing,
                     f"Best reported during a period: {_names(missing)}. Fewer "
                     f"than two recorded period starts, or her period is late, "
                     f"so the next one cannot be predicted. Asking now.")
+    failed.append(("ask.cycle_unknown", Said(
+        f"Your next period can be predicted: it is expected on {_day_en(c.next_start)}.",
+        f"يمكن توقّع دورتكِ القادمة: متوقعة في {_day_ar(c.next_start)}.")))
     if c.next_start < D:
         held = tuple(i for i in PRIORITY if i in missing)[:MAX_QUESTIONS]
         return Decision(Action.WAIT_UNTIL, "wait.next_period",
@@ -308,6 +444,11 @@ def decide(obs: Observation) -> Decision:
                         until=c.next_start, held=held,
                         held_prompts=tuple(QUESTIONS[i][language(obs)] for i in held),
                         language=language(obs))
+    failed.append(("wait.next_period", Said(
+        f"Your next period, expected on {_day_en(c.next_start)}, is not before the "
+        f"appointment on {_day_en(D)}.",
+        f"دورتكِ القادمة، المتوقعة في {_day_ar(c.next_start)}، ليست قبل الموعد في "
+        f"{_day_ar(D)}.")))
     return _ask(obs, "wait.refused", missing,
                 f"Still not mentioned: {_names(missing)}, best reported during "
                 f"a period. Her next period is expected {c.next_start}, which is "

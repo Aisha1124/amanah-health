@@ -266,6 +266,19 @@ all-refused narrative returns `halted: "refused"` with each refusal's rule
 and message, stores nothing, and never looks at the client's candidates,
 which could otherwise quote the refused sentence verbatim.
 
+## The planner explains itself; the page only displays
+
+`agent.decide` checks its rules in `agent.RULE_ORDER`, and the first that
+holds decides. Each rule that is checked and does not hold records why, in
+words written from the facts it tested ("An appointment is booked for 26
+Jan 2027."). The decision carries, for every action not chosen, those rules
+and reasons, or, when the action's rules come after the deciding one, that
+it was not reached. The chosen rule's plain-language explanation and the
+store stage's "nothing stored" reason come from the server the same way.
+`static/app.js` holds no rule names of its own: a test fails if any known
+rule id, or any string shaped like one, appears in it. The probe buttons and
+their expected rules are served by `GET /probes` (`probes.py`).
+
 ## The HTTP API (`api.py`)
 
 Standard library only (`http.server`). Endpoints call existing code; the

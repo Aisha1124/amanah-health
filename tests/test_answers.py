@@ -138,15 +138,20 @@ class NothingStoredSaysWhy(unittest.TestCase):
     def test_absent_when_something_was_stored(self):
         self.assertIsNone(self.why("yes", I.CHRONIC_PELVIC_PAIN))
 
-    def test_the_page_words_every_reason_in_both_languages(self):
-        import pathlib
-        js = (pathlib.Path(__file__).resolve().parent.parent / "static" / "app.js"
-              ).read_text(encoding="utf-8")
-        for rule in self.RULES:
+    def test_every_reason_is_worded_by_the_server_in_both_languages(self):
+        lie = lambda m: json.dumps({"category": "none", "quote": "", "findings": [
+            {"item": "dysmenorrhoea", "presence": "reported", "quote": "not her words"}]})
+        seen = {}
+        for text, item, model in (("yes", I.SYMPTOM_DURATION, None),
+                                  ("maybe", I.CHRONIC_PELVIC_PAIN, None),
+                                  ("hello there", None, None), ("hello there", None, lie)):
+            why = self.why(text, item, model)
+            seen[why["rule"]] = why["text"]
+        self.assertEqual(set(seen), set(self.RULES))
+        for rule, text in seen.items():
             with self.subTest(rule=rule):
-                self.assertEqual(js.count(f'"{rule}": ('), 2)
+                self.assertTrue(text["en"] and text["ar"])
                 self.assertIn(rule, run_pipeline.why_nothing.__doc__)
-        self.assertNotIn("${stage.findings_stored} appended", js)
 
 
 class ARefusedMessageStopsAtTheGuard(unittest.TestCase):

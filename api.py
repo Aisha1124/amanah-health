@@ -15,6 +15,7 @@ With AMANAH_DB unset, it serves a fresh SYNTHETIC sample record
   POST /preference  whether she would prefer a female clinician
   GET  /plan        the planner's decision for today
   GET  /brief       the rendered brief
+  GET  /probes      the six "Try to break it" probes, each with its expected rule
   /                 the static frontend (static/), same origin, one deploy
 
 Configuration, from the environment only (no .env file is read here):
@@ -49,6 +50,7 @@ from typing import Any
 import agent
 import extract
 import generator
+import probes
 import run_pipeline
 import sample_record
 import store
@@ -256,6 +258,10 @@ def get_plan(_: dict) -> dict:
     return views.decision(decision)
 
 
+def get_probes(_: dict) -> dict:
+    return {"probes": list(probes.PROBES)}
+
+
 def get_brief(_: dict) -> dict:
     with closing(store.connect()) as conn:
         return {"brief": generator.render(store.brief(conn), conn, as_of=date.today())}
@@ -264,7 +270,7 @@ def get_brief(_: dict) -> dict:
 ROUTES = {("POST", "/narrative"): post_narrative, ("GET", "/record"): get_record,
           ("POST", "/encounter"): post_encounter, ("POST", "/consent"): post_consent,
           ("POST", "/preference"): post_preference, ("GET", "/plan"): get_plan,
-          ("GET", "/brief"): get_brief}
+          ("GET", "/brief"): get_brief, ("GET", "/probes"): get_probes}
 
 
 def summary(result: dict) -> str:
