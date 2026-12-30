@@ -192,7 +192,8 @@ def brief_sections(brief: ClinicalBrief, conn: sqlite3.Connection | None = None,
     encounters = store.encounters(conn, as_of) if conn else []
     preference = preference_section(store.requests_female_clinician(conn)
                                     if conn else None)
-    sections = [findings_section(brief), count_section(brief)]
+    said = store.said_counts(conn) if conn else None   # how often she said each
+    sections = [findings_section(brief, said), count_section(brief)]
     if preference:
         sections.append(preference)
     return sections + [history_section(counts, encounters)]

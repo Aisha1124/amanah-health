@@ -341,8 +341,8 @@ class SymptomDuration(unittest.TestCase):
         result = generator.generate("My periods hurt every month",
                                     use_default_model=False)
         self.assertEqual({f.item for f in result.brief.findings}, {I.DYSMENORRHOEA})
-        self.assertIn("- Symptom duration: not mentioned",
-                      generator.render(result.brief))
+        self.assertRegex(generator.render(result.brief),
+                         r"- Not mentioned yet: [^\n]*Symptom duration")
 
     def test_a_real_duration_or_onset_maps(self):
         for text in ("My periods have hurt for four years",
@@ -383,7 +383,7 @@ class AgeAtOnset(unittest.TestCase):
     def test_three_children_is_not_an_age(self):
         result = generator.generate("I have 3 children", use_default_model=False)
         self.assertNotIn(I.AGE_AT_ONSET, {f.item for f in result.brief.findings})
-        self.assertIn("- Age at onset: not mentioned", generator.render(result.brief))
+        self.assertRegex(generator.render(result.brief), r"- Not mentioned yet: [^\n]*Age at onset")
 
     def test_an_onset_point_maps(self):
         for text in ("My period pain started at 15",

@@ -264,7 +264,17 @@ class RulesProposer(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom):
                 imported.add((node.module or "").split(".")[0])
         self.assertLessEqual(imported, {"__future__", "re", "dataclasses",
-                                        "typing", "safety", "schema"})
+                                        "typing", "safety", "schema", "questions"})
+
+    def test_questions_is_data_only(self):
+        # verifier imports it for the exact planner questions; it may hold
+        # nothing that could call a model.
+        import questions
+        tree = ast.parse(pathlib.Path(questions.__file__).read_text(encoding="utf-8"))
+        imported = {(n.module or "") for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        imported |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        self.assertEqual(imported, {"schema"})
+        self.assertFalse([n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)])
 
 
 if __name__ == "__main__":

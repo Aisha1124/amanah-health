@@ -10,8 +10,8 @@ from typing import Any
 
 import agent
 import store
-from brief import (NG73_HEADING, NG73_SOURCE, NG73_SOURCE_AR, ng73_count, ng73_not_asked,
-                   overall)
+from brief import (NG73_HEADING, NG73_SOURCE, NG73_SOURCE_AR, grouped, ng73_count,
+                   ng73_not_asked, overall)
 from schema import NICE, NICE_FAMILY, NOT_ASKED_REASON, SUPPLEMENTARY, TrackedItem
 
 
@@ -61,6 +61,18 @@ def decision(d: agent.Decision) -> dict:
 GROUP = {NICE: "1.3.1", NICE_FAMILY: "1.3.2", SUPPLEMENTARY: "supplementary"}
 
 
+def brief_groups(rec, counts: dict) -> list[dict]:
+    """The brief as the page shows it, built by brief.grouped: the same
+    grouping as the text brief, so the two can never disagree."""
+    return [{"group": GROUP[v.source],
+             "items": [{"item": item.value, "label": item.label, "entries": [
+                 {**finding(e.finding), "times": e.times, "question": e.question}
+                 for e in said]} for item, said in v.items],
+             "not_asked": [i.value for i in v.not_asked],
+             "not_mentioned": [i.value for i in v.not_mentioned]}
+            for v in grouped(rec, counts)]
+
+
 def record(conn: sqlite3.Connection, today: date | None = None,
            sample: bool = False) -> dict:
     """Her record, plus what the page draws from it. Every value is read
@@ -76,6 +88,7 @@ def record(conn: sqlite3.Connection, today: date | None = None,
         "sample": sample,
         "today": today.isoformat(),
         "findings": [finding(f) for f in rec.substantiated()],
+        "brief": brief_groups(rec, store.said_counts(conn)),
         "encounters": [encounter(e) for e in store.encounters(conn)],
         "period_starts": store.period_starts(conn),
         "next_appointment": obs.appointment.isoformat() if obs.appointment else None,

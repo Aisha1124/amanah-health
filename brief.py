@@ -12,12 +12,16 @@ clinician's in the history, are not scanned: they are reported, not claimed.
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from typing import Iterable
 
+import questions
+import safety
 import verifier
 from schema import (HISTORY, NICE, NICE_FAMILY, NOT_ASKED_REASON, SOURCES,
-                    SUPPLEMENTARY, ClinicalBrief, CycleRelation, Line, Presence,
-                    Section, Segment, TrackedItem, Voice)
+                    SUPPLEMENTARY, ClinicalBrief, CycleRelation, Finding, Line,
+                    Presence, Section, Segment, TrackedItem, Voice)
 from verifier import BriefViolation
 
 _STATUS = {
@@ -50,6 +54,8 @@ def _system(text: str) -> Segment:
 def _render(seg: Segment) -> str:
     if seg.voice is Voice.HER:
         return f"“{seg.text}”"
+    if seg.voice is Voice.QUESTION:
+        return seg.text
     if seg.voice is Voice.CLINICIAN:
         return f"{seg.clinician}: “{seg.text}”"
     return seg.text
@@ -73,31 +79,105 @@ _GROUP_HEADING = {
 }
 
 
-def findings_section(brief: ClinicalBrief) -> Section:
-    """Each item under the recommendation it is cited from."""
-    lines: list[Line] = [(_system("What she has told us, in her own words:"),)]
+# --- what the brief shows: display only ------------------------------------
+# The record keeps every entry. The brief shows them grouped:
+#   - near-duplicate quotes under one item (same presence, same asked, and
+#     one quote's words inside the other's, ignoring case and punctuation)
+#     become one entry: the fullest quote, and how many times she said it;
+#   - an answer to the planner's question shows that question beside it;
+#   - items with no answer yet are named together on one line per group.
+#     Items she declined keep their own "not asked" line.
+
+@dataclass(frozen=True)
+class Entry:
+    finding: Finding          # the fullest quote of the group
+    times: int                # entries recorded, exact repeats included
+    question: str | None      # the question it answered, if it was asked
+
+
+@dataclass(frozen=True)
+class GroupView:
+    source: str
+    items: tuple[tuple[TrackedItem, tuple[Entry, ...]], ...]
+    not_asked: tuple[TrackedItem, ...]
+    not_mentioned: tuple[TrackedItem, ...]
+
+
+def _words(quote: str) -> str:
+    return " " + " ".join(re.sub(r"[^\w\s]", " ", safety.normalise(quote)).split()) + " "
+
+
+def question_for(f: Finding) -> str | None:
+    """The fixed question she answered, in the language she answered in."""
+    if not f.asked:
+        return None
+    return questions.QUESTIONS[f.item][safety.majority_language(f.source_quote) or "en"]
+
+
+def entries(findings, counts: dict | None = None) -> tuple[Entry, ...]:
+    """One item's findings, near-duplicates collapsed, in the order she gave them."""
+    groups: list[list] = []   # [fullest finding, times]
+    for f in findings:
+        n = (counts or {}).get((f.item, f.presence, f.source_quote, f.asked), 1)
+        w = _words(f.source_quote)
+        for g in groups:
+            if (g[0].presence, g[0].asked) == (f.presence, f.asked) and \
+                    (w in _words(g[0].source_quote) or _words(g[0].source_quote) in w):
+                if len(w) > len(_words(g[0].source_quote)):
+                    g[0] = f
+                g[1] += n
+                break
+        else:
+            groups.append([f, n])
+    return tuple(Entry(f, n, question_for(f)) for f, n in groups)
+
+
+def grouped(brief: ClinicalBrief, counts: dict | None = None) -> tuple[GroupView, ...]:
+    out = []
     for source in SOURCES:
-        lines.append((_system(_GROUP_HEADING[source]),))
+        items, not_asked, silent = [], [], []
         for item in (i for i in TrackedItem if i.source == source):
             said = [f for f in brief.substantiated() if f.item is item]
-            if not said and item in brief.not_asked:
-                # Silence she chose is not silence: say so, never "not mentioned".
-                lines.append((_system(f"- {item.label}: not asked."),))
-                lines.append((_system(f"    This question was not put to her "
-                                      f"({NOT_ASKED_REASON})."),))
-                continue
-            if not said:
-                lines.append((_system(f"- {item.label}: not mentioned"),))
-                continue
+            if said:
+                items.append((item, entries(said, counts)))
+            elif item in brief.not_asked:
+                not_asked.append(item)   # a choice she made, never "not mentioned"
+            else:
+                silent.append(item)
+        out.append(GroupView(source, tuple(items), tuple(not_asked), tuple(silent)))
+    return tuple(out)
+
+
+def findings_section(brief: ClinicalBrief, counts: dict | None = None) -> Section:
+    """Each item under the recommendation it is cited from."""
+    lines: list[Line] = [(_system("What she has told us, in her own words:"),)]
+    for view in grouped(brief, counts):
+        lines.append((_system(_GROUP_HEADING[view.source]),))
+        for item, said in view.items:
             lines.append((_system(f"- {item.label}:"),))
-            for f in said:
+            for e in said:
+                f = e.finding
                 cycle = (_CYCLE[f.cycle_relation]
                          if f.presence is Presence.REPORTED else "")
                 # "when asked": her answer to the question on this item, not
                 # something she raised herself. The words are still hers.
                 asked = " when asked," if f.asked else ""
-                lines.append((_system(f"    {_STATUS[f.presence]}{cycle},{asked} "),
-                              Segment(f.source_quote, Voice.HER)))
+                line = [_system(f"    {_STATUS[f.presence]}{cycle},{asked} "),
+                        Segment(f.source_quote, Voice.HER)]
+                if e.times > 1:
+                    line.append(_system(f" (said {e.times} times)"))
+                lines.append(tuple(line))
+                if e.question:
+                    lines.append((_system("      in answer to: "),
+                                  Segment(e.question, Voice.QUESTION)))
+        for item in view.not_asked:
+            # Silence she chose is not silence: say so, never "not mentioned".
+            lines.append((_system(f"- {item.label}: not asked."),))
+            lines.append((_system(f"    This question was not put to her "
+                                  f"({NOT_ASKED_REASON})."),))
+        if view.not_mentioned:
+            lines.append((_system("- Not mentioned yet: " + "; ".join(
+                i.label for i in view.not_mentioned) + "."),))
     return Section("findings", tuple(lines))
 
 

@@ -174,6 +174,17 @@ def brief(conn: sqlite3.Connection) -> ClinicalBrief:
                          frozenset(SENSITIVE_ITEMS) if declined else frozenset())
 
 
+def said_counts(conn: sqlite3.Connection) -> dict[tuple, int]:
+    """How many current entries carry each (item, presence, quote, asked).
+    brief() shows an exact repeat once; this is how many times she said it."""
+    counts: dict[tuple, int] = {}
+    for r in conn.execute(_current("entries")):
+        key = (TrackedItem(r["item"]), Presence(r["presence"]), r["source_quote"],
+               bool(r["answered"]))
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 # --- encounters ------------------------------------------------------------
 
 @dataclass(frozen=True)

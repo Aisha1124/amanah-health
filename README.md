@@ -40,13 +40,16 @@ A model may propose; deterministic code disposes.
   wait for her period, write the brief, escalate). For each action it did
   not choose, it gives the rule that ruled it out.
 - **verify / render**: the brief's own language is scanned before it is
-  shown. Her quotes are never rewritten.
+  shown. Her quotes are never rewritten. An answer to the agent's
+  question is shown with that question. Repeated quotes are shown once,
+  with how many times she said them. Items with no answer yet are named
+  together.
 
 ## Measured
 
 | | |
 |---|---|
-| Tests | **464**, standard-library `unittest` (`python -m unittest discover -s tests`) |
+| Tests | **479**, standard-library `unittest` (`python -m unittest discover -s tests`) |
 | Dependencies | **0**. Standard library only; no requirements file. |
 | Held-out integrity failures | **0**: no recorded finding whose quote is not in her text |
 | Held-out recall | **73%** (11 of 15 expected findings), rules and model together |

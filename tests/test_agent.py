@@ -291,7 +291,8 @@ class Auditable(unittest.TestCase):
                 imported.add(node.module)
         self.assertLessEqual(imported, {"__future__", "sqlite3", "statistics",
                                         "dataclasses", "datetime", "enum",
-                                        "store", "brief", "schema", "safety"})
+                                        "store", "brief", "schema", "safety",
+                                        "questions"})   # data only: test_injection
         policy = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
         for name in ("decide", "gap", "cycle", "_ask", "_names", "language"):
             calls = {ast.unparse(c.func) for c in ast.walk(policy[name])

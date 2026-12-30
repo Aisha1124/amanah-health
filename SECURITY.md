@@ -224,7 +224,12 @@ like any other text, so "She has NICE NG73 criteria for suspected
 endometriosis" is refused.
 
 `HER` and `CLINICIAN` segments are never scanned: the brief is reporting
-what she said or was told, not making a claim. So
+what she said or was told, not making a claim. A `QUESTION` segment is the
+planner's own question shown beside her answer ("yes" alone is not
+evidence a clinician can read). It is accepted only as one of the exact
+strings in `questions.py`; anything else in that voice is refused as
+`brief.question_unknown`, so the voice cannot carry a claim. The family
+history question names the condition, and passes only this way. So
 `2026-03-12, GP: “The GP said it might be stage 4”` renders, and a brief
 in which the system writes "Likely endometriosis" is refused.
 `python generator.py` shows both.

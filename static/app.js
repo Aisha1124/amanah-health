@@ -97,7 +97,8 @@ const STR = {
     darkHalted: "Stopped at the guard: nothing stored, nothing planned.", darkRefused: "Not run — the guard refused this message.",
     // the brief
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "Supplementary, not NICE criteria" },
-    notMentionedItem: (label) => `${label}: not mentioned`,
+    notMentionedGroup: (labels) => `Not mentioned yet: ${labels.join("; ")}.`,
+    inAnswerTo: "in answer to:", saidTimes: (n) => `said ${n} times`,
     notAskedItem: (label) => `${label}: not asked.`, notAskedWhy: "This question was not put to her (she chose not to be asked).",
     counts131: (t) => `NICE NG73 1.3.1 items: ${t.reported} of ${t.of} reported, ${t.denied} denied, ${t.not_mentioned} not mentioned${t.not_asked ? `, ${t.not_asked} not asked` : ""}. A count of what she said, not an assessment.`,
     counts132: (s) => `NICE NG73 1.3.2 [2024], family history: ${s}. Listed separately; not part of the 1.3.1 count.`,
@@ -188,7 +189,8 @@ const STR = {
     briefReady: "الملخّص جاهز", briefReadyEmpty: "الملخّص جاهز: السجلّ فارغ",
     darkHalted: "توقّف عند الحارس: لم يُحفظ شيء، ولم يُخطَّط شيء.", darkRefused: "لم يُشغَّل — رفض الحارس هذه الرسالة.",
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "معايير إضافية، ليست من NICE" },
-    notMentionedItem: (label) => `${label}: لم يُذكر`,
+    notMentionedGroup: (labels) => `لم يُذكر بعد: ${labels.join("؛ ")}.`,
+    inAnswerTo: "إجابةً عن:", saidTimes: (n) => `قالته ${n} مرات`,
     notAskedItem: (label) => `${label}: لم يُسأل.`, notAskedWhy: "لم يُطرح عليها هذا السؤال (اختارت ألا تُسأل).",
     counts131: (t) => `معايير NICE NG73 1.3.1: ${t.reported} من ${t.of} مُبلَّغ، ${t.denied} منفي، ${t.not_mentioned} لم يُذكر${t.not_asked ? `، ${t.not_asked} لم يُسأل` : ""}. عدٌّ لما قالته، وليس تقييمًا.`,
     counts132: (s) => `NICE NG73 1.3.2 [2024]، التاريخ العائلي: ${s}. مُدرج على حدة؛ ليس جزءًا من عدّ 1.3.1.`,
@@ -444,28 +446,35 @@ function renderBrief(rec) {
                 el("div", { cls: "brief-col" })];
   $("brief-body").replaceChildren(...[changeLine(rec), el("div", { cls: "brief-cols" }, ...cols)]
     .filter(Boolean));
+  // The grouping is the server's (brief.grouped), the same as the text brief:
+  // near-duplicate quotes collapsed with how often she said them, the
+  // question beside an answer, and one line for what has no answer yet.
+  const named = (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
   let body = cols[0];
-  for (const group of ["1.3.1", "1.3.2", "supplementary"]) {
-    if (group === "1.3.2") body = cols[1];
-    const box = el("div", { cls: "brief-group" }, el("h3", { text: t.group[group] }));
-    for (const c of rec.criteria.filter((x) => x.group === group)) {
-      const said = rec.findings.filter((f) => f.item === c.item);
-      const item = el("div", { cls: "brief-item" });
-      if (said.length) {
-        item.append(el("div", { cls: "label lit", text: label(c) }));
-        for (const f of said) {
-          item.append(el("p", { cls: `quote ${f.presence === "denied" ? "denied" : ""}`, dir: "auto" },
-            document.createTextNode(`“${f.quote}”`),
-            el("span", { cls: "meta", text: `${t[f.presence]}${f.cycle_relation !== "unclear" ? " · " + t.cycle[f.cycle_relation] : ""}${f.asked ? " · " + t.whenAsked : ""}` })));
-        }
-      } else if (c.presence === "not_asked") {
-        // A choice she made is not silence: said in the system's own words.
-        item.append(el("div", { cls: "label not-asked", text: t.notAskedItem(label(c)) }),
-                    el("p", { cls: "not-asked-why", text: t.notAskedWhy }));
-      } else {
-        item.append(el("div", { cls: "label", text: t.notMentionedItem(label(c)) }));
+  for (const view of rec.brief) {
+    if (view.group === "1.3.2") body = cols[1];
+    const box = el("div", { cls: "brief-group" }, el("h3", { text: t.group[view.group] }));
+    for (const it of view.items) {
+      const item = el("div", { cls: "brief-item" }, el("div", { cls: "label lit", text: named(it.item) }));
+      for (const f of it.entries) {
+        item.append(el("p", { cls: `quote ${f.presence === "denied" ? "denied" : ""}`, dir: "auto" },
+          document.createTextNode(`“${f.quote}”`),
+          el("span", { cls: "meta", text: `${t[f.presence]}${f.cycle_relation !== "unclear" ? " · " + t.cycle[f.cycle_relation] : ""}${f.asked ? " · " + t.whenAsked : ""}${f.times > 1 ? " · " + t.saidTimes(f.times) : ""}` })));
+        // "yes" alone is not evidence: the question it answered, as she was asked it.
+        if (f.question) item.append(el("p", { cls: "asked-question", dir: "auto" },
+          el("span", { cls: "asked-label", text: `${t.inAnswerTo} ` }), el("span", { text: f.question })));
       }
       box.append(item);
+    }
+    for (const id of view.not_asked) {
+      // A choice she made is not silence: said in the system's own words.
+      box.append(el("div", { cls: "brief-item" },
+        el("div", { cls: "label not-asked", text: t.notAskedItem(named(id)) }),
+        el("p", { cls: "not-asked-why", text: t.notAskedWhy })));
+    }
+    if (view.not_mentioned.length) {
+      box.append(el("div", { cls: "brief-item" }, el("div", { cls: "label",
+        text: t.notMentionedGroup(view.not_mentioned.map(named)) })));
     }
     body.append(box);
   }

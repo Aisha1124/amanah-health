@@ -152,8 +152,14 @@ class GuidelineReference(unittest.TestCase):
                          "1.3.1 count:")
         self.assertEqual(lines[at + 1], "- Family history:")
         self.assertEqual(lines[at + 2], "    reported, “My mum had endometriosis”")
-        six = lines[lines.index("NICE NG73 1.3.1:") + 1:at]
-        self.assertEqual(len([l for l in six if l.startswith("- ")]), 6)
+        # The six 1.3.1 items are all under 1.3.1: one reported, the other
+        # five named together on the "not mentioned yet" line.
+        six = "\n".join(lines[lines.index("NICE NG73 1.3.1:") + 1:at])
+        from schema import NICE, TrackedItem
+        for item in (i for i in TrackedItem if i.source == NICE):
+            self.assertEqual(six.count(item.label), 1, item)
+        self.assertIn("- Period-related pain affecting daily activities and quality of life:", six)
+        self.assertEqual(six.count("- Not mentioned yet: "), 1)
 
     def test_family_history_never_enters_the_131_count(self):
         brief = generator.generate("My mum had endometriosis.",

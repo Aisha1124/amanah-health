@@ -47,6 +47,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+import questions
 from safety import normalise, normalise_mapped, original_slice
 from schema import (HISTORY, CycleRelation, Finding, Presence, Section,
                     TrackedItem, Voice)
@@ -514,6 +515,9 @@ def verify(candidates: Iterable[Any], source: str,
 #   Voice.HER        not scanned: her words, already verified as findings
 #   Voice.CLINICIAN  not scanned: quoted and attributed. Allowed only in the
 #                    history section, and only with a clinician named.
+#   Voice.QUESTION   the planner's own question she answered (questions.py),
+#                    shown beside her answer. Allowed only as one of those
+#                    exact strings: anything else is brief.question_unknown.
 #
 #   system writes "Likely endometriosis"                -> brief.system_claim
 #   2026-03-12, GP: “said it might be stage 4”          -> allowed
@@ -561,7 +565,9 @@ def scan_stats(sections: Iterable[Section]) -> dict:
                                            if s.text not in GUIDELINE_REFERENCES),
             "guideline_references_exempt": sum(1 for s in system
                                                if s.text in GUIDELINE_REFERENCES),
-            "quoted_segments_not_scanned": len(segs) - len(system),
+            "quoted_segments_not_scanned": sum(1 for s in segs
+                                               if s.voice in (Voice.HER, Voice.CLINICIAN)),
+            "planner_questions_exact": sum(1 for s in segs if s.voice is Voice.QUESTION),
             "forbidden_found": sum(1 for s in system
                                    if s.text not in GUIDELINE_REFERENCES
                                    and FORBIDDEN.search(normalise(s.text)))}
@@ -579,6 +585,13 @@ def check_brief(sections: Iterable[Section]) -> tuple[BriefViolation, ...]:
                     if FORBIDDEN.search(normalise(seg.text)):
                         problems.append(BriefViolation(
                             "brief.system_claim", section.name, seg.text))
+                elif seg.voice is Voice.QUESTION:
+                    # The question she was answering, shown beside her answer.
+                    # Only the planner's own fixed questions, word for word:
+                    # anything else in this voice would be a claim in disguise.
+                    if seg.text not in questions.ALL:
+                        problems.append(BriefViolation(
+                            "brief.question_unknown", section.name, seg.text))
                 elif seg.voice is Voice.CLINICIAN:
                     if section.name != HISTORY:
                         problems.append(BriefViolation(

@@ -158,6 +158,7 @@ class Voice(str, Enum):
     SYSTEM = "system"        # words this system writes: labels, counts, dates
     HER = "her"              # her own words, quoted
     CLINICIAN = "clinician"  # what she says a named clinician said, quoted
+    QUESTION = "question"    # the planner's own fixed question she was answering
 
 
 @dataclass(frozen=True)
