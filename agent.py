@@ -117,6 +117,9 @@ class Observation:
     undated_reports: tuple[str, ...] = ()  # clinicians, report date not given
     sensitive_consent: str | None = None   # "yes" | "not_relevant" | "prefer_not"
     female_clinician: bool | None = None   # her stated preference, if any
+    retry: TrackedItem | None = None       # her last reply answered this one's
+                                           # question with nothing: ask it again,
+                                           # phrased differently (questions.RETRY)
 
 
 @dataclass(frozen=True)
@@ -291,7 +294,12 @@ def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
         why = (f"{why} Appointment date not given for what {dates[0][1]} said; "
                f"asking, not guessing.").strip()
     lang = language(obs)
-    prompts = tuple(QUESTIONS[x][lang] if kind == "item"
+    def asked(x):
+        if x is not obs.retry:
+            return QUESTIONS[x][lang]
+        style = "open" if x in questions.OPEN else "yes_no"
+        return questions.RETRY[style][lang].format(question=QUESTIONS[x][lang])
+    prompts = tuple(asked(x) if kind == "item"
                     else DATE_QUESTION[lang].format(who=x) for kind, x in queue)
     return Decision(Action.ASK_NOW, rule, why, explanation=_join(*said),
                     refused_wait=rule == "wait.refused", prompts=prompts,
@@ -420,7 +428,8 @@ def _decide(obs: Observation, failed: list) -> Decision:
 # --- observation from the record: the only part that reads storage ------------
 
 def observe(conn: sqlite3.Connection, today: date,
-            last_input: str | None = None) -> Observation:
+            last_input: str | None = None,
+            retry: TrackedItem | None = None) -> Observation:
     """`last_input` is the message she just sent, if any. Without one, her
     most recent words in the record stand in: what she last wrote about an
     appointment."""
@@ -435,6 +444,7 @@ def observe(conn: sqlite3.Connection, today: date,
         undated_reports=tuple(store.undated_reports(conn)),
         sensitive_consent=store.consent(conn, store.SENSITIVE),
         female_clinician=store.requests_female_clinician(conn),
+        retry=retry,
     )
 
 

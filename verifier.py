@@ -274,7 +274,8 @@ _CYCLE_QUALIFIER = re.compile(
     r"(before|during|around|after|on|with|near|at) (my |the |each |every )?"
     r"(periods?|cycles?|time of the month)\b"
     r"|\b(every|each) month\b|\bmonthly\b"
-    r"|(قبل|اثناء|خلال|وقت|مع|بعد|ايام|في)\s+(ال)?(دوره|دورتي|حيض)|كل\s+شهر|شهريا"
+    r"|(قبل|قبيل|قرب|حول|عند|اثناء|خلال|وقت|مع|بعد|ايام|في)\s+(ال)?(دوره|دورتي|حيض)"
+    r"|كل\s+شهر|شهريا"
 )
 # NG73 items that are themselves period-related or cyclical symptoms.
 _TIMED_BY_CYCLE = (I.DEEP_DYSPAREUNIA, I.CYCLICAL_GI, I.CYCLICAL_URINARY)
@@ -308,60 +309,75 @@ DAILY_LIFE = re.compile(
 )
 
 
-def _period_pain(norm: str) -> bool:
+def _period_pain(norm: str, timed: bool = False) -> bool:
     # A persistence marker ("between periods", "even when I'm not on my
     # period") establishes chronic pelvic pain; its period word is not
     # period pain. Same rule as cramps: one symptom, one item.
+    # `timed`: she is answering a question about a symptom timed by her
+    # cycle (sex, bowels, bladder), so "near my period" times THAT symptom,
+    # as it would if she had named it herself.
     norm = PERSISTENT.sub(" ", norm)
-    if any(CUES[i].search(norm) for i in _TIMED_BY_CYCLE):
+    if timed or any(CUES[i].search(norm) for i in _TIMED_BY_CYCLE):
         norm = _CYCLE_QUALIFIER.sub(" ", norm)  # the timing belongs to that symptom
     return bool(CUES[I.DYSMENORRHOEA].search(norm)) or (
         bool(_CRAMP.search(norm))
         and bool(CYCLICAL.search(norm) or DAILY_LIFE.search(norm)))
 
 
-def on_item(item: TrackedItem, norm: str) -> bool:
-    """True if normalised text `norm` is about `item`. Deterministic."""
+def on_item(item: TrackedItem, norm: str, timed: bool = False) -> bool:
+    """True if normalised text `norm` is about `item`. Deterministic.
+    `timed`: the words answer a question about a symptom timed by her cycle,
+    so their cycle words time that symptom (see _period_pain)."""
     if item is I.DYSMENORRHOEA:
-        return _period_pain(norm)
+        return _period_pain(norm, timed)
     if not CUES[item].search(norm):
         return False
     if item is I.CHRONIC_PELVIC_PAIN:
         if PERSISTENT.search(norm):
             return True
-        return bool(_PLACE.search(norm)) and not _period_pain(norm)
+        return bool(_PLACE.search(norm)) and not _period_pain(norm, timed)
     return True
 
 
 # --- answers to the planner's own questions -----------------------------------
-# A bare "yes" or "no" names no symptom, so on_item can never place it. But
-# sent as the answer to the one fixed question the planner asked about an
-# item (agent.QUESTIONS), it IS about that item: the question gave the
-# topic, she gave the answer. answer_presence() is the whole rule:
+# A reply to the planner's own question (agent.QUESTIONS) is about that item:
+# the question gave the topic, she gave the answer. The page says which
+# question she is answering (`answering`); the model is shown it too, and
+# proposes. read_reply() decides, from her words alone, deterministically:
 #
-#   - the page says which question she is answering (`answering`), and the
-#     candidate is for that item and no other;
-#   - a YES/NO question (YES_NO_QUESTIONS): her WHOLE message is one reply
-#     from a closed list ("yes", "yes it does", "no", "never"). "no" is an
-#     explicit denial and is stored as one. Anything longer goes through
-#     on_item like everything else.
-#   - an OPEN question (OPEN_QUESTIONS: painkillers, how long, how old): a
-#     lone "yes" or "no" with nothing else answers nothing there. Anything
-#     more is her answer in her own words ("no not even a single moment"),
-#     a leading yes or no included, and is reported against that item,
-#     quoted whole: its first sentence, as she wrote it. UNLESS her words
-#     clearly belong to another item (belongs_elsewhere): then they are
-#     stored against that item by the usual rules, and the question stays
-#     open. Nothing is recorded that she did not say.
+#   never an answer   a courtesy or a filler ("Thanks", "ok", شكرًا): nothing
+#                     is recorded, whatever any model proposes.
+#   she does not know "no idea", "I don't know", لا أعرف ... as her whole
+#                     reply: UNKNOWN. Checked before "no".
+#   a YES/NO question a reply that leads with yes or no ("Yes, it hurts deep
+#                     inside", "No, that's fine", "لا، لا نحاول الآن"); else a
+#                     negation ("We're not trying at the moment"): denied;
+#                     else a frequency ("sometimes", أحيانًا): reported; else,
+#                     for a question about pain, a pain word: reported.
+#                     Otherwise it is not read as an answer, and the agent
+#                     says it did not catch a yes or no and asks again.
+#   the painkiller    a lone "yes" or "no" answers it ("no": she has not
+#   question          taken them); so does a reply about taking or trying
+#                     something and whether it helped.
+#   how long, how old a reply with a time, an age or a number in it.
+#   any open question words that clearly belong to another item are about
+#                     that item, not an answer (belongs_elsewhere): they are
+#                     stored there by the usual rules and the question stays open.
 #
+# The quote is her first sentence, as she wrote it, and the verifier's quote
+# contract holds for it like any other. A model may propose a different
+# presence; where her words are read, theirs stands (answer.presence).
 # Cyclicity is still read from her words only.
 
 YES_NO_QUESTIONS = (I.CHRONIC_PELVIC_PAIN, I.DYSMENORRHOEA, I.DEEP_DYSPAREUNIA,
                     I.CYCLICAL_GI, I.CYCLICAL_URINARY, I.INFERTILITY,
                     I.FAMILY_HISTORY, I.MOVEMENT_POSTURE_PAIN, I.ORGASM_PAIN)
-OPEN_QUESTIONS = (I.ANALGESIA_RESPONSE, I.SYMPTOM_DURATION, I.AGE_AT_ONSET)
+OPEN_QUESTIONS = questions.OPEN   # painkillers, how long, how old
+# The yes/no questions that ask about pain: a pain word in the reply reports it.
+PAIN_QUESTIONS = tuple(i for i in YES_NO_QUESTIONS
+                       if i not in (I.INFERTILITY, I.FAMILY_HISTORY))
 
-# A lone yes or no: one word, nothing else. Not an answer to an open question.
+# A lone yes or no: one word, nothing else.
 _LONE = re.compile(r"yes|yeah|yep|yup|no|nope|nah|نعم|ايوه|ايوا|ايه|اي|اكيد|بلي|لا|لاء|كلا")
 
 _APOS = "['’]?"
@@ -375,6 +391,39 @@ _NO = re.compile(
     rf"it didn{_APOS}t|they didn{_APOS}t|never))?|i don{_APOS}t|it doesn{_APOS}t|"
     rf"i haven{_APOS}t|never"
     r"|لا|لاء|كلا|ابدا|لا ابدا")
+
+# Never an answer to anything.
+_NON_ANSWER = re.compile(
+    r"(thanks?( you)?( so much| very much| a lot)?|thank u|thx|ty|cheers|ok(ay)?|k|cool|great|"
+    r"nice|hello|hi|hey|hmm+|um+|uh+|right|alright|got it|noted|bye|good|fine thanks)"
+    r"|(شكرا|شكرا لك|شكرا لكي|شكرا جزيلا|مشكوره|مشكور|تمام|اوكي|اوك|طيب|مرحبا|اهلا"
+    r"|السلام عليكم|حسنا|يعطيك العافيه)")
+# A reply that leads with its answer.
+_LEAD_YES = re.compile(r"(yes|yeah|yep|yup|definitely|نعم|ايوه|ايوا|ايه|اكيد|بلي)\b")
+_LEAD_NO = re.compile(r"(no|nope|nah|not really|لا|لاء|كلا)\b")
+_NEGATION = re.compile(
+    rf"\b(not|never|no|none|nothing|don{_APOS}t|doesn{_APOS}t|didn{_APOS}t|isn{_APOS}t|"
+    rf"aren{_APOS}t|haven{_APOS}t|hasn{_APOS}t|wasn{_APOS}t|weren{_APOS}t|won{_APOS}t|"
+    rf"can{_APOS}t|cannot)\b|\b\w+n['’]t\b"
+    r"|(^| )(لا|ما|مش|مو|ليس|لم|لست|لسنا|ولا)( |$)")
+_FREQUENT = re.compile(
+    r"\b(sometimes|often|always|occasionally|usually|mostly|now and then|every time|"
+    r"most (days|months|times)|a (bit|little)|kind of|sort of)\b"
+    r"|احيانا|ساعات|غالبا|دائما|دايما|كثيرا|شوي|قليلا|كل مره")
+_PAIN = re.compile(_PAIN_EN + "|" + _PAIN_AR)
+# What can answer "how long" and "how old": a time, an age, a number.
+_TIME_WORDS = re.compile(
+    r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+    r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|few|several|couple|half)\b"
+    r"|\b(years?|months?|weeks?|days?|since|ago|teens?|teenager|old|age|forever|ever|"
+    r"school|puberty|childhood|first period)\b"
+    r"|سنه|سنتين|سنوات|سنين|شهر|شهور|اشهر|اسبوع|اسابيع|منذ|من زمان|من وانا|عمري|سن "
+    r"|المراهقه|اول دوره|المدرسه|[٠-٩]")
+# What can answer the painkiller question: taking, trying, helping.
+_TREATMENT_WORDS = re.compile(
+    r"\b(help\w*|work\w*|took|take|takes|taking|tried|try\w*|effect|edge|relief|"
+    r"relieve\w*|nothing|pills?|tablets?|painkillers?|medicine|meds)\b"
+    r"|يساعد|ساعد|تساعد|فاد|يفيد|اخذ|اخذت|جربت|حبوب|مسكن|مسكنات|دواء|ادويه|ينفع|نفع")
 
 
 def bare_reply(source: str) -> str:
@@ -396,13 +445,14 @@ _UNKNOWN = re.compile(
 
 
 def answer_quote(item: TrackedItem, source: str) -> str:
-    """The words of hers an answer about `item` quotes: her whole message for
-    a yes/no question, its first sentence for an open one."""
-    if item in OPEN_QUESTIONS:
-        first = next((m.group(0).strip() for m in _SENTENCE.finditer(source)
-                      if m.group(0).strip()), "")
-        return first
-    return source.strip()
+    """The words of hers an answer quotes: the first sentence of her reply."""
+    return next((m.group(0).strip() for m in _SENTENCE.finditer(source)
+                 if m.group(0).strip()), "")
+
+
+def is_non_answer(source: str) -> bool:
+    """A courtesy or a filler: never an answer to anything."""
+    return bool(_NON_ANSWER.fullmatch(bare_reply(source).replace("’", "'")))
 
 
 def belongs_elsewhere(item: TrackedItem, source: str) -> bool:
@@ -418,32 +468,62 @@ def belongs_elsewhere(item: TrackedItem, source: str) -> bool:
     return False
 
 
-def answer_presence(item: TrackedItem, source: str,
-                    answering: TrackedItem | None) -> Presence | None:
-    """REPORTED or DENIED if her message answers the question asked about
-    `item`; None if it is not such an answer."""
-    if answering is None or item is not answering:
+def read_reply(item: TrackedItem, source: str) -> Presence | None:
+    """Her reply to the question about `item`, read from her words alone:
+    REPORTED, DENIED or UNKNOWN, or None when it does not answer it."""
+    reply = bare_reply(source).replace("’", "'")
+    if not reply or _NON_ANSWER.fullmatch(reply):
         return None
-    reply = bare_reply(source)
-    if reply and _UNKNOWN.fullmatch(reply.replace("’", "'")):
+    if _UNKNOWN.fullmatch(reply):
         return Presence.UNKNOWN   # first: "no idea" must never read as "no"
+    first = " ".join(normalise(answer_quote(item, source)).replace("’", "'")
+                     .replace(",", " ").replace("،", " ").split())
     if item in OPEN_QUESTIONS:
-        if not reply or _LONE.fullmatch(reply):
-            return None
-        # Words that clearly belong to another item are about that item, not
-        # an answer to this question: "My periods hurt every month", sent
-        # while "How long have you had these symptoms?" is open, is period
-        # pain. It goes to the item it matches; this question stays open.
+        if item is I.ANALGESIA_RESPONSE:
+            if _YES.fullmatch(reply):
+                return Presence.REPORTED
+            if _NO.fullmatch(reply):
+                return Presence.DENIED   # she has not taken them
+        elif _LONE.fullmatch(reply):
+            return None                  # yes or no says nothing about how long
         if belongs_elsewhere(item, source):
             return None
-        return Presence.REPORTED   # a worded answer reports; it denies nothing
+        # The painkiller question is answered by what she took, or tried, or
+        # whether it helped: "no not even a single moment" says it did not.
+        content = ((on_item(item, first) or _TREATMENT_WORDS.search(first)
+                    or _LEAD_YES.match(first) or _LEAD_NO.match(first)
+                    or _NEGATION.search(first))
+                   if item is I.ANALGESIA_RESPONSE else _TIME_WORDS.search(first))
+        return Presence.REPORTED if content else None
     if item not in YES_NO_QUESTIONS:
         return None
     if _YES.fullmatch(reply):
         return Presence.REPORTED
     if _NO.fullmatch(reply):
         return Presence.DENIED
+    if _LEAD_YES.match(first):
+        return Presence.REPORTED
+    if _LEAD_NO.match(first):
+        return Presence.DENIED
+    # "I can't go to work", "it never goes away": that negation belongs to the
+    # work or the persistence, not to her answer (as in the rule extractor).
+    words = PERSISTENT.sub(" ", DAILY_LIFE.sub(" ", first))
+    if _NEGATION.search(words):
+        return Presence.DENIED
+    if _FREQUENT.search(words):
+        return Presence.REPORTED
+    if item in PAIN_QUESTIONS and _PAIN.search(words):
+        return Presence.REPORTED
     return None
+
+
+def answer_presence(item: TrackedItem, source: str,
+                    answering: TrackedItem | None) -> Presence | None:
+    """How her message answers the question asked about `item`, or None if
+    it is not an answer to it (see read_reply)."""
+    if answering is None or item is not answering:
+        return None
+    return read_reply(item, source)
 
 
 _STAGE_CLAIM = re.compile(
@@ -518,8 +598,13 @@ def verify_one(candidate: Any, source: str,
     if presence is Presence.UNKNOWN:
         return Dropped(candidate, "presence.unknown_unasked")
     # An open answer quoted only in part ("since I was 14" out of a longer
-    # reply) is checked like any other candidate, below.
-    if not on_item(item, normalise(original)):
+    # reply) is checked like any other candidate, below. Words of her answer
+    # to a question about sex, bowels or bladder: their cycle words ("near my
+    # period") time THAT symptom, as the question named it. They are not
+    # period pain on their own.
+    timed = (answering in _TIMED_BY_CYCLE and
+             _squash(original)[0] in _squash(answer_quote(answering, source))[0])
+    if not on_item(item, normalise(original), timed):
         return Dropped(candidate, "quote.off_item")
     if _clinical_claim(item, original):
         return Dropped(candidate, "quote.clinical_claim")

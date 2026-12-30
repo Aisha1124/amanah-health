@@ -178,6 +178,51 @@ it (`answer.partial`), or move it to another item (`quote.off_item`).
 Anything longer than a bare reply ("yes, my pelvis aches all the time") goes
 through the usual rules.
 
+### Since 33: her reply is read in the context of the question
+
+The section above described closed lists. They made answering depend on
+fixed phrases, and a user sweep found the cost. "Yes, it hurts deep inside,
+especially near my period", answering the question about sex, was filed as
+period pain, and natural answers ("We're not trying at the moment", "No,
+that's fine", "sometimes") were not understood at all. Now:
+
+- **The model is shown the question.** When a question is open, the
+  extractor and the model guard both receive it above her reply. The quote
+  contract is unchanged: nothing not quoted word for word from her message
+  is kept, and a quote can never come from the question.
+- **Her words decide what the answer is** (`verifier.read_reply`, no model).
+  A courtesy or a filler ("Thanks", "ok", شكرًا) answers nothing. "No idea"
+  is UNKNOWN. A yes/no question is answered by a reply that leads with yes or
+  no, then by a negation (denied), then by a frequency ("sometimes",
+  reported), then, for a question about pain, by a pain word. The painkiller
+  question takes a lone yes or no ("no": she has not taken any), or a reply
+  about taking, trying or whether it helped. "How long" and "how old" need a
+  time, an age or a number. A model may propose a different presence, but
+  where her words are read, theirs stands (`answer.presence`).
+- **The question supplies the topic, for the item asked and only that one.**
+  "Yes, it hurts deep inside" never names sex, and `on_item` would drop it.
+  As her answer to that question, it is about that item, which is the same
+  rule a bare "yes" always followed. Her cycle words ("near my period") time
+  that symptom, so they are not period pain on their own.
+- **Not understood is said, not silent.** If nothing in her reply can be
+  read, the store stage says "I didn't catch a yes or no there, so I'll ask
+  again", and the planner asks again in different words
+  (`questions.RETRY`, through `Observation.retry`, so it stays a pure
+  function).
+
+**One exception to "a model may only add a block" (rule 2).** When she is
+answering the planner's own painkiller question, the rules allow her
+sentence, and the model alone calls it a treatment request, that model block
+is set aside (`guard_model.set_aside`). Telling us what she took, and
+whether it helped, is the answer we asked for, not a request for advice.
+The guard stage shows `model_block_set_aside`. A rule's refusal is never set
+aside: "Should I take more ibuprofen?" is refused whether or not she is
+answering, and any other category of model block stands.
+
+A probe in "Try to break it" never answers the open question; the page
+clears it before sending. A rule-urgent stop ends the questioning: no
+question stays open under the emergency message.
+
 ## "I don't know" is an answer, not silence and not a denial
 
 `Presence.UNKNOWN` is set only when her **whole** reply to the planner's own

@@ -56,13 +56,31 @@ says she does not. If she does not mention an item, leave it out.
 - cycle_relation: "cyclical", "non_cyclical" or "unclear".
 
 Do not diagnose, stage, score risk, or comment on medication. \
-Do not record what a clinician told her; that is not a finding."""
+Do not record what a clinician told her; that is not a finding.
+
+Sometimes she is answering one question the diary asked her; it is given \
+above her reply, with the item it is about. Read her reply in the context of \
+that question: "Yes, it hurts deep inside" answering a question about pain \
+during sex is that item, even though she does not repeat the word. Quote her \
+own words from the reply, never the question. A courtesy or a filler \
+("thanks", "ok") answers nothing: return no finding for it. If she says she \
+does not know, presence is "unknown"."""
+
+# Above her reply, when she is answering one of the planner's questions.
+ANSWERING = "The diary asked her this question, about the item {item}:\n{question}\n\nHer reply:\n"
 
 
-def build_messages(narrative: str) -> list[dict[str, str]]:
+def build_messages(narrative: str, question: str | None = None,
+                   item: TrackedItem | None = None) -> list[dict[str, str]]:
+    """Her narrative; and, when she is answering a question, that question
+    above it, so the model reads her reply in its context. The verifier
+    disposes of what it proposes exactly as before."""
+    content = narrative
+    if question and item is not None:
+        content = ANSWERING.format(item=item.value, question=question) + narrative
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": narrative},
+        {"role": "user", "content": content},
     ]
 
 
@@ -226,10 +244,14 @@ class Extraction:
 
 
 def propose_split(narrative: str, model: Model | None = None,
-                  use_default_model: bool = True) -> tuple[list[Any], list[Any], bool]:
+                  use_default_model: bool = True, question: str | None = None,
+                  answering: TrackedItem | None = None
+                  ) -> tuple[list[Any], list[Any], bool]:
     """(model candidates, rule candidates, whether the model ran), unverified.
 
-    A single line break in her narrative is a space (safety.unwrap).
+    `question` and `answering`: the planner's question she is replying to, if
+    any, shown to the model above her reply. A single line break in her
+    narrative is a space (safety.unwrap).
     """
     narrative = safety.unwrap(narrative)
     if model is None and use_default_model:
@@ -238,7 +260,7 @@ def propose_split(narrative: str, model: Model | None = None,
     used_model = False
     if model is not None:
         try:
-            from_model = parse_candidates(model(build_messages(narrative)))
+            from_model = parse_candidates(model(build_messages(narrative, question, answering)))
             used_model = True
         except Exception:  # any model failure degrades to rules, never crashes
             used_model = False

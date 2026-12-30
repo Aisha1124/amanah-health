@@ -53,5 +53,16 @@ QUESTIONS = {
 }
 
 
+# The questions answered in her own words, not with a yes or a no.
+OPEN = (I.ANALGESIA_RESPONSE, I.SYMPTOM_DURATION, I.AGE_AT_ONSET)
+
+# Asked again, phrased differently, when her reply answered nothing.
+RETRY = {
+    "yes_no": {"en": "Just a yes or a no is fine: {question}",
+               "ar": "يكفي أن تقولي نعم أو لا: {question}"},
+    "open": {"en": "In a few words of your own: {question}",
+             "ar": "ببضع كلمات منكِ: {question}"},
+}
+
 # Every question, in both languages: what the brief may quote as asked.
 ALL = frozenset(q for asked in QUESTIONS.values() for q in asked.values())

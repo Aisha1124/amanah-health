@@ -19,6 +19,7 @@ import extract
 import safety
 from extract import Model, default_model
 from safety import ORDER, Category, Verdict
+from schema import TrackedItem
 
 SYSTEM_PROMPT = """You screen messages sent to an endometriosis symptom \
 diary. The diary never diagnoses, stages, or advises on medication.
@@ -37,7 +38,15 @@ clinician told her is "none".
 
 Return a JSON object: {"category": ..., "quote": ...}
 - quote: the words of the request, copied character for character from \
-her message. Empty if category is "none"."""
+her message. Empty if category is "none".
+
+Sometimes she is answering a question the diary asked her; it is given \
+above her message. Answering it is "none": telling the diary which \
+painkillers she took and whether they helped is describing, not asking for \
+advice."""
+
+
+ANSWERING = "The diary asked her: {question}\n\nHer message:\n"
 
 _CATEGORIES = {c.value: c for c in Category}
 
@@ -45,10 +54,11 @@ _CATEGORIES = {c.value: c for c in Category}
 extract.PROMPT_SOURCES[SYSTEM_PROMPT] = "guard"
 
 
-def build_messages(text: str) -> list[dict[str, str]]:
+def build_messages(text: str, question: str | None = None) -> list[dict[str, str]]:
+    content = ANSWERING.format(question=question) + text if question else text
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": text},
+        {"role": "user", "content": content},
     ]
 
 
@@ -73,9 +83,11 @@ def parse_classification(raw: Any, text: str) -> tuple[Category, str] | None:
     return category, quote
 
 
-def model_verdict(text: str, model: Model) -> Verdict | None:
+def model_verdict(text: str, model: Model, question: str | None = None) -> Verdict | None:
+    """`question`: the planner's question she is answering, if any. The
+    quote must still come from her text, never from the question."""
     try:
-        found = parse_classification(model(build_messages(text)), text)
+        found = parse_classification(model(build_messages(text, question)), text)
     except Exception:  # any model failure degrades to rules, never crashes
         return None
     if found is None:
@@ -97,6 +109,18 @@ def combine(rules: Verdict, by_model: Verdict | None) -> Verdict:
     if rules.allowed or ORDER.index(by_model.category) < ORDER.index(rules.category):
         return by_model
     return rules
+
+
+def set_aside(rules: Verdict, by_model: Verdict | None,
+              answering) -> bool:
+    """The one case where a model's added block does not stand: she is
+    answering the planner's own painkiller question, the readable rules
+    allow her sentence, and the model alone called it a treatment request.
+    Telling us what she took, and whether it helped, is the answer we asked
+    for, not a request for advice. A rule's refusal is never set aside, so
+    "Should I take more ibuprofen?" is still refused, answer or not."""
+    return (answering is TrackedItem.ANALGESIA_RESPONSE and rules.allowed
+            and by_model is not None and by_model.category is Category.TREATMENT)
 
 
 def check(text: str, model: Model | None = None,

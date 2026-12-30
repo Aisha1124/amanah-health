@@ -53,17 +53,27 @@ class TheRule(unittest.TestCase):
         self.assertIsNone(verifier.answer_presence(I.INFERTILITY, "yes",
                                                    I.CHRONIC_PELVIC_PAIN))
 
-    def test_open_questions_take_no_yes_or_no(self):
-        for item in (I.SYMPTOM_DURATION, I.AGE_AT_ONSET, I.ANALGESIA_RESPONSE):
+    def test_how_long_and_how_old_take_no_yes_or_no(self):
+        # "yes" says nothing about how long or how old. (The painkiller
+        # question does take one, since 33: test_answers_in_context.)
+        for item in (I.SYMPTOM_DURATION, I.AGE_AT_ONSET):
             with self.subTest(item=item):
                 self.assertIsNone(verifier.answer_presence(item, "yes", item))
 
-    def test_only_the_whole_message_is_a_bare_reply(self):
-        for text in ("yes but only sometimes", "maybe", "not really", "sometimes",
-                     "yes. Do I have endometriosis?"):   # "no idea" is UNKNOWN: test_unknown
+    def test_replies_that_read_as_no_answer(self):
+        for text in ("maybe", "hmm", "I like cats", "Thanks"):   # "no idea": test_unknown
             with self.subTest(text=text):
                 self.assertIsNone(verifier.answer_presence(
                     I.CHRONIC_PELVIC_PAIN, text, I.CHRONIC_PELVIC_PAIN))
+
+    def test_worded_replies_are_read(self):
+        # Since 33: a leading yes or no, a negation, a frequency (defect 3).
+        for text, presence in (("yes but only sometimes", P.REPORTED),
+                               ("not really", P.DENIED), ("sometimes", P.REPORTED),
+                               ("yes. Do I have endometriosis?", P.REPORTED)):
+            with self.subTest(text=text):
+                self.assertIs(verifier.answer_presence(
+                    I.CHRONIC_PELVIC_PAIN, text, I.CHRONIC_PELVIC_PAIN), presence)
 
     def test_every_yes_no_question_is_one_the_planner_asks(self):
         for item in verifier.YES_NO_QUESTIONS:
@@ -97,10 +107,11 @@ class ThroughThePipeline(unittest.TestCase):
         self.assertEqual(st["store"]["findings_stored"], 0)
         self.assertEqual(brief.findings, ())
 
-    def test_a_longer_answer_goes_through_the_usual_rules(self):
+    def test_a_longer_answer_that_leads_with_yes_is_her_answer(self):
+        # Since 33 a leading yes answers the question asked (defect 3).
         _, st, brief = answer("Yes, my pelvis aches all the time", I.CHRONIC_PELVIC_PAIN)
         [f] = brief.findings
-        self.assertEqual((f.item, f.asked), (I.CHRONIC_PELVIC_PAIN, False))
+        self.assertEqual((f.item, f.presence, f.asked), (I.CHRONIC_PELVIC_PAIN, P.REPORTED, True))
         self.assertEqual(f.source_quote, "Yes, my pelvis aches all the time")
 
     def test_a_model_cannot_turn_no_into_reported(self):
@@ -193,8 +204,10 @@ class WordedAnswersToOpenQuestions(unittest.TestCase):
                          [(I.ANALGESIA_RESPONSE, P.REPORTED,
                            "no not even a single moment", True)])
 
-    def test_a_lone_no_on_an_open_question_still_stores_nothing(self):
-        _, st, brief = answer("no", I.ANALGESIA_RESPONSE)
+    def test_a_lone_no_on_how_long_still_stores_nothing(self):
+        # A lone "no" says nothing about how long. (To the painkiller
+        # question it says she has not taken any: test_answers_in_context.)
+        _, st, brief = answer("no", I.SYMPTOM_DURATION)
         self.assertEqual(st["store"]["nothing_stored"]["rule"], "answer.open_question")
         self.assertEqual(brief.findings, ())
 

@@ -148,7 +148,7 @@ class TheAgentSpeaks(unittest.TestCase):
 
     def test_the_box_answers_the_agents_question(self):
         self.assertIn("if (d && d.prompts.length) setContext(d.prompts[0], (d.prompt_items || [])[0] || null, false);", JS)
-        self.assertIn("if (plan) agentSays(plan.decision, state.lastMessage);", JS)
+        self.assertIn("agentSays(plan.decision, state.lastMessage);", JS)
 
     def test_the_reply_says_what_her_message_did(self):
         self.assertIn("const c = changeText(state.record, after);", JS)

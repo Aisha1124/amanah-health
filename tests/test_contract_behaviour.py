@@ -31,11 +31,12 @@ FABRICATED = {"item": "dysmenorrhoea", "presence": "reported",
 REAL_PROPOSE_SPLIT = extract.propose_split
 
 
-def propose_with_fabrication(narrative, model=None, use_default_model=True):
+def propose_with_fabrication(narrative, model=None, use_default_model=True, **context):
     """Real extraction, plus one fabricated candidate on the model side, where
-    a lying model's output arrives. Both generate() and the pipeline use it."""
+    a lying model's output arrives. Both generate() and the pipeline use it.
+    `context`: the question she is answering, if any, passed straight through."""
     from_model, from_rules, used = REAL_PROPOSE_SPLIT(narrative, model,
-                                                      use_default_model=False)
+                                                      use_default_model=False, **context)
     return from_model + [dict(FABRICATED)], from_rules, used
 
 

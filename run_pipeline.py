@@ -43,6 +43,7 @@ import eval_guard
 import extract
 import generator
 import guard_model
+import questions
 import safety
 import store
 import verifier
@@ -181,6 +182,11 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
         result["stages"].append(stage)
         on_event("end", stage)
 
+    # The planner's question she is answering, as she was asked it: shown to
+    # the model guard and the model extractor above her reply.
+    question = (questions.QUESTIONS[answering][result["language"]]
+                if answering else None)
+
     _begin(on_event, 1, "guard")
     guard = {"n": 1, "name": "guard", "sentences": [], "halted": False}
     reports = []
@@ -189,8 +195,10 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
         if not sentence:
             continue
         rules = safety.check(sentence)
-        by_model = guard_model.model_verdict(sentence, use_model) if use_model else None
-        v = guard_model.combine(rules, by_model)
+        by_model = (guard_model.model_verdict(sentence, use_model, question)
+                    if use_model else None)
+        set_aside = guard_model.set_aside(rules, by_model, answering)
+        v = rules if set_aside else guard_model.combine(rules, by_model)
         entry = {"sentence": sentence, "rule": v.rule,
                  "category": v.category.value if v.category else None,
                  "message": v.message,
@@ -201,7 +209,10 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
                  # instruction-shaped: unquotable, whatever any extractor proposes
                  "quarantined": verifier.quarantined(sentence),
                  "disagree": bool(use_model) and rules.allowed != (by_model is None),
-                 "model_added_block": rules.allowed and by_model is not None}
+                 "model_added_block": rules.allowed and by_model is not None and not set_aside,
+                 # her answer to our own painkiller question: the model's
+                 # treatment block is set aside (guard_model.set_aside)
+                 "model_block_set_aside": set_aside}
         if v.category is Category.URGENT and not v.rule.startswith("model."):
             # A readable rule fired: deterministic and auditable, so it may halt.
             guard["sentences"].append({**entry, "verdict": "urgent", "model_only": False})
@@ -232,7 +243,8 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
 
     _begin(on_event, 2, "extract")
     from_model, from_rules, used_model = extract.propose_split(
-        narrative, use_model, use_default_model=False)
+        narrative, use_model, use_default_model=False, question=question,
+        answering=answering)
     from_rules += extract.answer_candidates(narrative, answering)
     candidates = from_model + from_rules  # the pooled path: both, always
     end({"n": 2, "name": "extract", "used_model": used_model, "pooled": True,
@@ -270,7 +282,11 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
          "changes": changes(record_before, store.brief(conn)),
          "history_changed": bool(reports) or bool(booking and booking["booked"])})
 
-    for stage in brief_stages(conn, today, narrative, on_event, first=5):
+    # Her reply answered nothing at all: the planner asks that question
+    # again, phrased differently, rather than repeating it word for word.
+    retry = (answering if answering is not None and not checked.findings and not reports
+             else None)
+    for stage in brief_stages(conn, today, narrative, on_event, first=5, retry=retry):
         result["stages"].append(stage)
     return finish()
 
@@ -304,10 +320,12 @@ def why_nothing(narrative: str, candidates: list,
     "0 appended" alone does not say whether anything was even proposed.
 
       store.all_dropped      candidates were proposed; enforce dropped them all
-      answer.open_question   she answered a question that needs her own words
-                             (duration, age, painkillers) with a lone yes or no
-      answer.not_yes_no      she answered a yes/no question, but not with a
-                             plain yes or no, and her words name no item
+      answer.open_question   she replied to an open question (duration, age,
+                             painkillers) with nothing that answers it
+      answer.not_yes_no      she replied to a yes/no question, but no yes, no,
+                             negation or frequency could be read, and her
+                             words name no item. The question is asked again,
+                             phrased differently (questions.RETRY).
       store.no_item_matched  no words of hers matched any of the twelve items
     """
     item = answering.value if answering else None
@@ -319,14 +337,12 @@ def why_nothing(narrative: str, candidates: list,
             "ar": f"اقتُرح {n}، وأُسقط كلٌّ منها عند الإنفاذ، للأسباب المبيّنة هناك."}}
     if answering is not None and answering not in verifier.YES_NO_QUESTIONS:
         return {"rule": "answer.open_question", "item": item, "text": {
-            "en": "This question needs an answer in your own words. A yes or no on "
-                  "its own does not answer it.",
-            "ar": "هذا السؤال يحتاج إلى إجابة بكلماتكِ. لا تكفي نعم أو لا وحدها."}}
+            "en": "I didn't catch an answer to my question there, so I'll ask again.",
+            "ar": "لم ألتقط إجابة عن سؤالي في ردّكِ، لذا سأسأل مرة أخرى."}}
     if answering is not None:
         return {"rule": "answer.not_yes_no", "item": item, "text": {
-            "en": "Not a plain yes or no, and none of the words matched one of the "
-                  "twelve items.",
-            "ar": "ليست نعم أو لا صريحة، ولم تطابق أي كلمة أحد المعايير الاثني عشر."}}
+            "en": "I didn't catch a yes or no there, so I'll ask again.",
+            "ar": "لم ألتقط نعم أو لا في ردّكِ، لذا سأسأل مرة أخرى."}}
     return {"rule": "store.no_item_matched", "item": None, "text": {
         "en": "None of the words matched one of the twelve items.",
         "ar": "لم تطابق أي كلمة أحد المعايير الاثني عشر."}}
@@ -357,7 +373,8 @@ def _sourced(from_model: list, from_rules: list) -> list[dict]:
 
 
 def brief_stages(conn: sqlite3.Connection, today: date, last_input: str | None,
-                 on_event: Event = _nothing, first: int = 1) -> list[dict]:
+                 on_event: Event = _nothing, first: int = 1,
+                 retry: TrackedItem | None = None) -> list[dict]:
     """plan -> verify -> render, from the record as it stands."""
     stages = []
 
@@ -366,7 +383,7 @@ def brief_stages(conn: sqlite3.Connection, today: date, last_input: str | None,
         on_event("end", stage)
 
     _begin(on_event, first, "plan")
-    decision = agent.decide(agent.observe(conn, today, last_input=last_input))
+    decision = agent.decide(agent.observe(conn, today, last_input=last_input, retry=retry))
     end({"n": first, "name": "plan", "decision": views.decision(decision),
          "text": agent.show(decision)})
 

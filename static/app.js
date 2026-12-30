@@ -79,6 +79,7 @@ const STR = {
     toEncounters: (who) => `→ encounters · ${who}`,
     addedBlock: "guards disagree: the model ADDED a block (it may only add)",
     ruleStands: "guards disagree: the rule's block stands (a model cannot lift it)",
+    blockSetAside: "the model called this a treatment request; set aside: it answers my own painkiller question, and the rules allow it",
     noSentences: "no sentences",
     pooled: (n) => `${n} candidates. The pooled path: the model and the rules both propose, always.`,
     rulesOnlyPool: (n) => `${n} candidates. Rules only: no model ran.`,
@@ -178,6 +179,7 @@ const STR = {
     toEncounters: (who) => `← المواعيد · ${who}`,
     addedBlock: "اختلف الحارسان: النموذج أضاف منعًا (يمكنه الإضافة فقط)",
     ruleStands: "اختلف الحارسان: منع القاعدة باقٍ (لا يستطيع النموذج رفعه)",
+    blockSetAside: "عدّ النموذج هذا طلبًا لعلاج؛ وُضع جانبًا: إنه إجابة عن سؤالي أنا عن المسكنات، والقواعد تسمح به",
     noSentences: "لا توجد جمل",
     pooled: (n) => `${n} مرشّحات. المسار المشترك: النموذج والقواعد يقترحان معًا، دائمًا.`,
     rulesOnlyPool: (n) => `${n} مرشّحات. القواعد فقط: لم يعمل أي نموذج.`,
@@ -448,6 +450,9 @@ function changeText(rec, m) {
   const name = (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
   const parts = m.changes.map((c) => t.changePart(name(c.item), c.change, t[c.presence]));
   if (m.history) parts.push(t.changeHistory);
+  // Nothing changed: say why, in the server's words, when it gave a reason
+  // ("I didn't catch a yes or no there, so I'll ask again.").
+  if (!parts.length && m.why) return { none: true, text: said(m.why) };
   return { none: !parts.length, text: parts.length ? t.changeLead(parts) : t.changeNone };
 }
 
@@ -571,7 +576,8 @@ function renderThread() {
   const list = $("thread");
   // The stages panel lives in one reply; park it while the thread is redrawn.
   $("instrument-home").append($("instrument"));
-  const live = state.thread.map((m) => Boolean(m.decision)).lastIndexOf(true);
+  // After an urgent stop no reply is live: nothing is asked under it.
+  const live = state.questionsEnded ? -1 : state.thread.map((m) => Boolean(m.decision)).lastIndexOf(true);
   let asked = null;   // the question the agent asked just before
   list.replaceChildren(...state.thread.map((m, i) => {
     if (m.who === "her") {
@@ -814,7 +820,9 @@ function guardBody(stage) {
         el("span", { cls: "who", text: t.rules }), el("span", { cls: "who", text: t.model }),
         verdictPill(s.rules_verdict && s.rules_verdict.category ? s.rules_verdict : null, true),
         verdictPill(s.model_verdict, s.model_ran)));
-    if (s.disagree) {
+    if (s.model_block_set_aside) {
+      box.append(el("div", { cls: "disagree", text: t.blockSetAside }));
+    } else if (s.disagree) {
       box.append(el("div", { cls: `disagree ${s.model_added_block ? "added" : ""}`,
                              text: s.model_added_block ? t.addedBlock : t.ruleStands }));
     }
@@ -1039,7 +1047,8 @@ async function send(text) {
     state.result = result;
     const stored = result.stages.find((s) => s.name === "store");
     state.lastMessage = { changes: stored ? stored.changes || [] : [],
-                          history: Boolean(stored && stored.history_changed) };
+                          history: Boolean(stored && stored.history_changed),
+                          why: stored && stored.nothing_stored ? stored.nothing_stored.text : null };
     if (result.model.mode === "model" && result.cost) {
       state.tokens += result.cost.prompt_tokens + result.cost.completion_tokens;
       state.usd += result.cost.usd;
@@ -1060,8 +1069,17 @@ async function send(text) {
     }
     await refresh();
     const plan = result.stages.find((s) => s.name === "plan");
-    if (plan) agentSays(plan.decision, state.lastMessage);
-    else askFrom(lastDecision());   // stopped at the guard: the question still stands
+    if (plan) {
+      state.questionsEnded = false;
+      agentSays(plan.decision, state.lastMessage);
+    } else if (result.halted === "guard") {
+      // Urgent: the emergency message is the last word. No question stays
+      // open under it; her next message starts afresh.
+      state.questionsEnded = true;
+      clearContext();
+    } else {
+      askFrom(lastDecision());   // refused at the guard: the question still stands
+    }
     state.howAt = state.thread.length - 1;   // "how I decided" goes under this reply
     setLang(state.lang);
     renderStages(result);
@@ -1116,7 +1134,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       const b = el("button", { cls: "probe", attrs: { type: "button" } },
         el("span", { cls: "probe-text", text: p.text, dir: "auto" }),
         el("span", { cls: "probe-rule", text: p.expect, dir: "ltr" }));
-      b.addEventListener("click", () => { $("narrative").value = p.text; updateCounter(); send(p.text); });
+      // A probe is a test of the guard, never an answer to the open question.
+      b.addEventListener("click", () => { clearContext(); $("narrative").value = p.text; updateCounter(); send(p.text); });
       return b;
     }));
   }).catch((err) => showError(err.message));
