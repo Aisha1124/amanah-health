@@ -65,6 +65,29 @@ time you're here, from 9 January." It plans around her cycle and her
 appointment, re-plans after every message, and counts the questions it
 has left by running itself forward.
 
+```mermaid
+flowchart TD
+    M["Her message"] --> G["1 · GUARD<br/>rules, then model<br/>a model may only add a block"]
+    G -->|refused| X["Nothing stored,<br/>reason shown"]
+    G -->|allowed| E["2 · EXTRACT<br/>rules and model both propose"]
+    E --> N["3 · ENFORCE<br/>dropped unless the quote<br/>is in her words, exactly"]
+    N --> S["4 · STORE<br/>append-only; the database<br/>refuses every change"]
+    S --> P["5 · PLAN<br/>one goal, four actions<br/>one chosen, three ruled out"]
+    P --> A1["Ask now"]
+    P --> A2["Wait until a date"]
+    P --> A3["Write the brief"]
+    P --> A4["Escalate"]
+    A1 --> V["6 · VERIFY<br/>no diagnostic language"]
+    A2 --> V
+    A3 --> V
+    A4 --> V
+    V --> R["7 · RENDER<br/>her words, item by item"]
+    R --> B["Her brief"]
+```
+
+Step 3 is the whole safety claim and contains no model call; step 5 is what
+makes it an agent.
+
 A model may propose; deterministic code disposes.
 
 - **guard**: rules refuse diagnosis, staging and treatment requests and
