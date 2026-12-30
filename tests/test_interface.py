@@ -136,12 +136,43 @@ class ArabicChrome(unittest.TestCase):
         self.assertNotIn("الانتباذ", JS)
 
 
-class ThreadShowsEachQuestionOnce(unittest.TestCase):
-    def test_only_the_latest_decision_is_rendered(self):
-        self.assertIn("lastIndexOf(true)", JS)
-        self.assertIn("state.thread.filter((m, i) => !m.decision || i === last)", JS)
-        self.assertIn("list.replaceChildren(...liveThread().map(", JS)
-        self.assertNotIn("list.replaceChildren(...state.thread.map(", JS)
+class TheAgentSpeaks(unittest.TestCase):
+    """One conversation: the agent's question is its message, one at a time;
+    the stages fold under its reply; only the latest reply can be answered."""
+
+    def test_one_question_per_agent_message_and_it_is_the_message(self):
+        decision = JS[JS.index("function appendDecision"):JS.index("function setContext")]
+        self.assertIn('el("p", { cls: "agent-question", text: d.prompts[0]', decision)
+        self.assertNotIn("d.prompts.forEach", decision)   # no list of question buttons
+        self.assertNotIn('cls: "ask", text: q, dir: "auto", attrs: { type: "button" }', JS)
+
+    def test_the_box_answers_the_agents_question(self):
+        self.assertIn("if (d && d.prompts.length) setContext(d.prompts[0], (d.prompt_items || [])[0] || null, false);", JS)
+        self.assertIn("if (plan) agentSays(plan.decision, state.lastMessage);", JS)
+
+    def test_the_reply_says_what_her_message_did(self):
+        self.assertIn("const c = changeText(state.record, after);", JS)
+        self.assertIn("function changeLine(rec)", JS)   # and the brief keeps its line
+
+    def test_the_stages_fold_under_the_reply(self):
+        self.assertIn('id="instrument-home" hidden', HTML)
+        self.assertIn("if (i === state.howAt && state.result) li.append(howIDecided());", JS)
+        self.assertIn('howIDecided: "How I decided"', JS)
+        self.assertIn('slot.append($("instrument"))', JS)
+
+    def test_only_the_latest_reply_takes_an_answer(self):
+        self.assertIn("appendDecision(li, m.decision, i === live, m.after);", JS)
+        decision = JS[JS.index("function appendDecision"):JS.index("function setContext")]
+        self.assertIn("for (const c of live ? d.choices || [] : [])", decision)   # offered once
+
+    def test_the_context_line_is_quiet(self):
+        self.assertIn('data-i18n="contextNote"', HTML)
+        self.assertIn("Most women see three or more doctors over about seven years. "
+                      "Nothing she said at the first visit reaches the third.", JS)
+        note = re.search(r"\.context-note \{[^}]*\}", CSS).group(0)
+        self.assertIn("font-size: 11.5px", note)
+        label = re.search(r"\.sample-label \{[^}]*\}", CSS).group(0)
+        self.assertIn("font-size: 11.5px", label)
 
 
 class Walkthrough(unittest.TestCase):

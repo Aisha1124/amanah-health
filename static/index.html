@@ -38,6 +38,7 @@
       <button id="back-sample" type="button" class="new-record" data-i18n="backSample" hidden></button>
     </div>
     <h1 id="headline" class="headline"></h1>
+    <p class="context-note" data-i18n="contextNote"></p>
     <div id="timeline" class="timeline" role="img"></div>
   </section>
 
@@ -66,14 +67,17 @@
         <p class="promise" data-i18n="promise"></p>
         <p id="promise-model" class="promise model" data-i18n="promiseModel" hidden></p>
       </form>
-    </section>
-
-    <section id="instrument" class="instrument" aria-labelledby="instrument-title">
-      <div class="spotlight" aria-hidden="true"></div>
-      <h2 id="instrument-title" class="instrument-title" data-i18n="howTitle"></h2>
-      <p class="instrument-sub" data-i18n="howSub"></p>
-      <div class="rail" aria-hidden="true"><div id="rail-fill" class="rail-fill"></div></div>
-      <ol id="stages" class="stages" aria-live="polite"></ol>
+      <!-- The seven stages: shown inside the agent's latest reply, under
+           "how I decided"; parked here, hidden, while the thread is redrawn. -->
+      <div id="instrument-home" hidden>
+        <section id="instrument" class="instrument" aria-labelledby="instrument-title">
+          <div class="spotlight" aria-hidden="true"></div>
+          <h2 id="instrument-title" class="instrument-title" data-i18n="howTitle"></h2>
+          <p class="instrument-sub" data-i18n="howSub"></p>
+          <div class="rail" aria-hidden="true"><div id="rail-fill" class="rail-fill"></div></div>
+          <ol id="stages" class="stages" aria-live="polite"></ol>
+        </section>
+      </div>
     </section>
 
     <aside class="break">

@@ -47,6 +47,10 @@ const STR = {
     family132: "family history:",
     // the thread
     you: "You", agent: "Amanah", thinking: "Reading what you wrote",
+    howIDecided: "How I decided",
+    answerBelow: "Answer below, in your own words.",
+    answerBelowMore: (n) => `Answer below, in your own words. I have ${n} more after this.`,
+    contextNote: "Most women see three or more doctors over about seven years. Nothing she said at the first visit reaches the third.",
     replyAsk: "Thank you. When you're ready:", tapHint: "Tap a question to answer it here.",
     replyWait: (d) => `Thank you. Some questions are best answered during your period, so I'll ask them on ${d}.`,
     replyRefusedWait: "Your next period comes after your appointment, so I'll ask now:",
@@ -141,6 +145,10 @@ const STR = {
     tally131: (t) => `${t.reported} مُبلَّغ · ${t.denied} منفي · ${t.not_mentioned} لم يُذكر${t.not_asked ? ` · ${t.not_asked} لم يُسأل` : ""}`,
     family132: "التاريخ العائلي:",
     you: "أنتِ", agent: "أمانة", thinking: "أقرأ ما كتبتِه",
+    howIDecided: "كيف قرّرتُ",
+    answerBelow: "أجيبي في الأسفل، بكلماتكِ.",
+    answerBelowMore: (n) => `أجيبي في الأسفل، بكلماتكِ. لديّ بعد هذا ${n === 1 ? "سؤال واحد" : `${n} أسئلة`}.`,
+    contextNote: "تراجع معظم النساء ثلاثة أطباء أو أكثر على مدى نحو سبع سنوات. لا يصل شيء مما قالته في الزيارة الأولى إلى الثالثة.",
     replyAsk: "شكرًا لكِ. حين تكونين مستعدة:", tapHint: "اضغطي على سؤال للإجابة عنه هنا.",
     replyWait: (d) => `شكرًا لكِ. بعض الأسئلة تكون إجابتها أدق أثناء الدورة، لذا سأطرحها في ${d}.`,
     replyRefusedWait: "دورتكِ القادمة تأتي بعد موعدكِ، لذا سأسأل الآن:",
@@ -214,7 +222,7 @@ const STR = {
 };
 
 const state = { lang: "en", langChosen: false, thread: [], context: null, contextItem: null,
-                lastMessage: null,
+                lastMessage: null, howAt: -1, howOpen: false,
                 record: null, plan: null, result: null, tokens: 0, usd: 0 };
 const T = () => STR[state.lang];
 const $ = (id) => document.getElementById(id);
@@ -427,15 +435,18 @@ function flags(e) {
 
 // One line naming what her last message did to the record, from the store
 // stage: each item added or updated, or plainly nothing.
-function changeLine(rec) {
-  const m = state.lastMessage;
-  if (!m) return null;
+function changeText(rec, m) {
   const t = T();
   const name = (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
   const parts = m.changes.map((c) => t.changePart(name(c.item), c.change, t[c.presence]));
   if (m.history) parts.push(t.changeHistory);
-  return el("p", { cls: `brief-change ${parts.length ? "" : "none"}`.trim(),
-                   text: parts.length ? t.changeLead(parts) : t.changeNone });
+  return { none: !parts.length, text: parts.length ? t.changeLead(parts) : t.changeNone };
+}
+
+function changeLine(rec) {
+  if (!state.lastMessage) return null;
+  const c = changeText(rec, state.lastMessage);
+  return el("p", { cls: `brief-change ${c.none ? "none" : ""}`.trim(), text: c.text });
 }
 
 function renderBrief(rec) {
@@ -516,30 +527,52 @@ async function downloadBrief() {
 }
 
 // --- the thread: the product ---------------------------------------------
+// One conversation, in order. The agent speaks in the first person, one
+// question at a time: the question IS its message, and the box below it
+// answers that question. After she sends, the agent replies with what her
+// message did (the same "This message:" line the brief shows) and what it
+// wants next; "how I decided" under that reply opens to the seven stages.
+// Earlier messages stay as they were said; only the latest can be answered.
 // Kept as data and re-rendered, so switching language re-renders it all.
 
-function agentReplyFromDecision(d) {
-  return { who: "agent", decision: d };
+function agentReplyFromDecision(d, after = null) {
+  return { who: "agent", decision: d, after };
 }
 
-// Only the latest decision is live. An earlier one is superseded: its
-// questions are either answered (her message carries the question it
-// answers) or asked again in the latest one. Showing both drew every
-// question two or three times, the old copies ghosted under the new.
-function liveThread() {
-  const last = state.thread.map((m) => Boolean(m.decision)).lastIndexOf(true);
-  return state.thread.filter((m, i) => !m.decision || i === last);
+// The agent's reply goes into the thread, and its question becomes what the
+// box answers. Without a question, the box takes her own words.
+function agentSays(d, after = null) {
+  state.thread.push(agentReplyFromDecision(d, after));
+  askFrom(d);
+}
+
+function askFrom(d) {
+  if (d && d.prompts.length) setContext(d.prompts[0], (d.prompt_items || [])[0] || null, false);
+  else clearContext();
+}
+
+function lastDecision() {
+  for (let i = state.thread.length - 1; i >= 0; i--) {
+    if (state.thread[i].decision) return state.thread[i].decision;
+  }
+  return null;
 }
 
 function renderThread() {
   const t = T();
   const list = $("thread");
-  list.replaceChildren(...liveThread().map((m) => {
+  // The stages panel lives in one reply; park it while the thread is redrawn.
+  $("instrument-home").append($("instrument"));
+  const live = state.thread.map((m) => Boolean(m.decision)).lastIndexOf(true);
+  let asked = null;   // the question the agent asked just before
+  list.replaceChildren(...state.thread.map((m, i) => {
     if (m.who === "her") {
       const li = el("li", { cls: "msg her" });
-      if (m.context) li.append(el("p", { cls: "msg-context", dir: "auto" },
+      // The question she answered, unless it is the agent's message just above.
+      if (m.context && m.context !== asked) li.append(el("p", { cls: "msg-context", dir: "auto" },
         document.createTextNode(`${t.answering} `), el("span", { text: m.context })));
       li.append(words(m.text));
+      asked = null;
       return li;
     }
     if (m.thinking) {
@@ -548,12 +581,27 @@ function renderThread() {
         el("span", { cls: "thinking-dot", attrs: { "aria-hidden": "true" } }),
         el("span", { text: t.thinking }));
     }
-    const li = el("li", { cls: `msg agent ${m.urgent ? "urgent" : ""}` });
+    const li = el("li", { cls: `msg agent ${m.urgent ? "urgent" : ""} ${i === live ? "live" : ""}`.trim() });
     if (m.text) li.append(el("p", { text: m.text, dir: "auto" }));
     if (m.ack) li.append(el("p", { text: t[m.ack] }));
-    if (m.decision) appendDecision(li, m.decision);
+    if (m.decision) {
+      appendDecision(li, m.decision, i === live, m.after);
+      asked = m.decision.prompts[0] || null;
+    }
+    if (i === state.howAt && state.result) li.append(howIDecided());
     return li;
   }));
+  const slot = list.querySelector(".how-slot");
+  if (slot) slot.append($("instrument"));
+}
+
+// "how I decided": the seven stages, folded under the reply they produced.
+function howIDecided() {
+  const box = el("details", { cls: "how" }, el("summary", { text: T().howIDecided }),
+                 el("div", { cls: "how-slot" }));
+  box.open = state.howOpen;
+  box.addEventListener("toggle", () => { state.howOpen = box.open; });
+  return box;
 }
 
 // After a reply: with nothing left for her to answer, the brief comes into
@@ -582,28 +630,32 @@ function revealAfterReply(d) {
   setTimeout(go, reduced ? 0 : STAGES.length * STEP + 120);
 }
 
-function appendDecision(li, d) {
+function appendDecision(li, d, live, after) {
   const t = T();
+  // What her message did, first: the same line the brief opens with.
+  if (after && state.record) {
+    const c = changeText(state.record, after);
+    li.append(el("p", { cls: `msg-change ${c.none ? "none" : ""}`.trim(), text: c.text }));
+  }
   const lead = d.action === "WAIT_UNTIL" ? t.replyWait(fmtDate(d.until))
     : d.action === "BRIEF" ? t.replyBrief
     : d.action === "ESCALATE" ? t.replyEscalate
     : d.refused_wait ? t.replyRefusedWait
-    : d.prompts.length ? t.replyAsk : (d.choices.length ? "" : t.replyNoQuestions);
+    : d.prompts.length || d.choices.length ? "" : t.replyNoQuestions;
   if (lead) li.append(el("p", { text: lead }));
   if (d.prompts.length) {
-    const qs = el("div", { cls: "asks" });
-    d.prompts.forEach((q, i) => {
-      const b = el("button", { cls: "ask", text: q, dir: "auto", attrs: { type: "button" } });
-      b.addEventListener("click", () => setContext(q, (d.prompt_items || [])[i] || null));
-      qs.append(b);
-    });
-    li.append(qs, el("p", { cls: "hint", text: t.tapHint }));
+    // One question at a time, and the question is the message.
+    li.append(el("p", { cls: "agent-question", text: d.prompts[0], dir: "auto" }));
+    if (live) li.append(el("p", { cls: "hint", text: d.prompts.length > 1
+      ? t.answerBelowMore(d.prompts.length - 1) : t.answerBelow }));
   }
   if (d.held_prompts && d.held_prompts.length) {
     li.append(el("p", { cls: "hint mono", text: t.heldUntil(fmtDate(d.until)) }),
       el("div", { cls: "asks held" }, ...d.held_prompts.map((q) => el("span", { cls: "ask", text: q, dir: "auto" }))));
   }
-  for (const c of d.choices || []) {
+  // Choices are offered in the latest reply only: an earlier offer is either
+  // answered (her answer follows it) or offered again, not repeated in each.
+  for (const c of live ? d.choices || [] : []) {
     const card = el("div", { cls: "choice" }, el("p", { cls: "choice-prompt", text: c.prompt, dir: "auto" }));
     const row = el("div", { cls: "choice-options" });
     for (const o of c.options) {
@@ -618,12 +670,12 @@ function appendDecision(li, d) {
 
 // `item` tells the server which question she is answering, so a bare "yes"
 // or "no" is recorded against it (verifier.answer_presence).
-function setContext(question, item = null) {
+function setContext(question, item = null, focus = true) {
   state.context = question;
   state.contextItem = item;
   $("context-text").textContent = question;
   $("context").hidden = false;
-  $("narrative").focus();
+  if (focus) $("narrative").focus();
 }
 
 function clearContext() {
@@ -646,7 +698,7 @@ async function answerChoice(id, value, row, button) {
       state.thread.push({ who: "agent", ack: "ackPreference" });
     }
     await refresh();
-    state.thread.push(agentReplyFromDecision(state.plan));
+    agentSays(state.plan);
     renderThread();
     revealAfterReply(state.plan);
   } catch (err) {
@@ -923,12 +975,12 @@ async function switchRecord(path) {
     await api("POST", path, {});
     clearStageTimers();
     Object.assign(state, { thread: [], result: null, prevResult: null, lastMessage: null,
-                           langChosen: false });
+                           langChosen: false, howAt: -1 });
     clearContext();
     $("narrative").value = "";
     $("urgent-band").hidden = true;
     await refresh();
-    state.thread.push(agentReplyFromDecision(state.plan));
+    agentSays(state.plan);
     setLang(state.lang);
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   } catch (err) {
@@ -1000,7 +1052,9 @@ async function send(text) {
     }
     await refresh();
     const plan = result.stages.find((s) => s.name === "plan");
-    if (plan) state.thread.push(agentReplyFromDecision(plan.decision));
+    if (plan) agentSays(plan.decision, state.lastMessage);
+    else askFrom(lastDecision());   // stopped at the guard: the question still stands
+    state.howAt = state.thread.length - 1;   // "how I decided" goes under this reply
     setLang(state.lang);
     renderStages(result);
     revealAfterReply(plan ? plan.decision : null);
@@ -1060,7 +1114,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     await refresh();
     // A record she has written to already carries her language.
     if (state.record.findings.length) state.lang = state.plan.language || "en";
-    state.thread.push(agentReplyFromDecision(state.plan));
+    agentSays(state.plan);
     setLang(state.lang);
   } catch (err) { showError(err.message); }
 });
