@@ -93,6 +93,12 @@ class NearDuplicatesCollapse(unittest.TestCase):
         self.assertEqual((entry["quote"], entry["times"]), ("my periods hurt every month.", 4))
         self.assertEqual(len(rec["findings"]), 3)   # the raw findings are all still there
 
+    def test_the_reported_pair(self):
+        # From a walkthrough: both appeared as separate evidence.
+        [e] = entries([Finding(I.DYSMENORRHOEA, P.REPORTED, "having seveior period pain"),
+                       Finding(I.DYSMENORRHOEA, P.REPORTED, "i am having seveior period pain")])
+        self.assertEqual((e.finding.source_quote, e.times), ("i am having seveior period pain", 2))
+
     def test_different_words_stay_apart(self):
         said = entries([Finding(I.DYSMENORRHOEA, P.REPORTED, "My periods hurt"),
                         Finding(I.DYSMENORRHOEA, P.REPORTED, "I miss work every month")])
