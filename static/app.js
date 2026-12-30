@@ -26,8 +26,11 @@ const STR = {
     mcpSummary: "This record is readable by a clinic system or another agent.",
     mcpLead: "Two MCP servers expose the record and the rubric over stdio.",
     mcpNote: "No update tool. No delete tool. A test proves neither exists.",
-    error: "error:", emptyNarrative: "the narrative is empty",
-    overCap: "the narrative is over 5,000 characters", tooMany: "too many requests; wait a minute and send again",
+    // Problems, said to her in the conversation. Never a raw server string.
+    errFailed: "Sorry, something went wrong on my side and I couldn't finish that. Please try again in a moment.",
+    errBusy: "You've sent a lot in a short time. Please wait a minute, then try again.",
+    errCheck: "I couldn't save that as it is. Please check what you entered and try again.",
+    overCap: "That's longer than I can read at once (5,000 characters). Please send it in two parts.",
     // headline and timeline
     noVisits: "No past appointments recorded yet.",
     raisedAt: (n, since) => `Raised at ${n} appointment${n === 1 ? "" : "s"} since ${since}. `,
@@ -201,8 +204,10 @@ const STR = {
     mcpSummary: "هذا السجلّ قابل للقراءة من نظام عيادة أو من وكيل آخر.",
     mcpLead: "خادمان بروتوكول MCP يعرضان السجلّ والمعايير عبر stdio.",
     mcpNote: "لا توجد أداة للتعديل. لا توجد أداة للحذف. يثبت اختبارٌ أن أيًّا منهما غير موجود.",
-    error: "خطأ:", emptyNarrative: "النص فارغ",
-    overCap: "النص يتجاوز 5,000 حرف", tooMany: "طلبات كثيرة؛ انتظري دقيقة ثم أرسلي مجددًا",
+    errFailed: "عذرًا، حدث خطأ من جهتي ولم أستطع إكمال ذلك. حاولي مرة أخرى بعد قليل.",
+    errBusy: "أرسلتِ الكثير في وقت قصير. انتظري دقيقة ثم حاولي مرة أخرى.",
+    errCheck: "لم أستطع حفظ ذلك كما هو. راجعي ما أدخلتِه وحاولي مرة أخرى.",
+    overCap: "هذا أطول مما أستطيع قراءته دفعة واحدة (5,000 حرف). أرسليه على جزأين.",
     noVisits: "لا توجد مواعيد سابقة مسجّلة بعد.",
     raisedAt: (n, since) => `أُثيرت في ${n} ${n === 1 ? "موعد" : n === 2 ? "موعدين" : "مواعيد"} منذ ${since}. `,
     notExaminedOne: "لم تُفحص.", examinedNone: "لم تُفحص في أيٍّ منها.",
@@ -417,9 +422,27 @@ async function api(method, path, body) {
   return data;
 }
 
-function showError(message) {
-  $("error").textContent = message ? `${T().error} ${message}` : "";
-  $("error").hidden = !message;
+// A problem is said in the conversation, in plain words, never as a raw
+// server string at the top of the page. `err` is an error from api() (its
+// status decides the sentence) or the key of a sentence of our own. The key
+// is kept, so the sentence follows the language she switches to.
+function plainError(err) {
+  if (typeof err === "string") return err;
+  if (err && err.status === 429) return "errBusy";
+  if (err && err.status >= 400 && err.status < 500) return "errCheck";
+  return "errFailed";   // a server error, or no connection at all
+}
+
+function sayError(err) {
+  state.thread.push({ who: "agent", ack: plainError(err), problem: true });
+  renderThread();
+  revealLatest();
+}
+
+// Send is enabled only when there is something to send and nothing is
+// being sent: an empty or whitespace-only box sends nothing, Enter included.
+function canSend() {
+  $("send").disabled = state.sending || !$("narrative").value.trim();
 }
 
 // --- language and direction -----------------------------------------------
@@ -780,7 +803,7 @@ async function downloadBrief() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  } catch (err) { showError(err.message); }
+  } catch (err) { sayError(err); }
 }
 
 // --- the thread: the product ---------------------------------------------
@@ -828,15 +851,19 @@ function aboutForm() {
   form.append(field("name", t.aboutFields.name, name), field("age", t.aboutFields.age, age),
     field("pregnant", t.aboutFields.pregnant, pregnant), field("last_period", t.aboutFields.last_period, last),
     el("div", { cls: "choice-options" }, save, skip));
+  // What she typed survives the thread being redrawn after a problem.
+  const inputs = [name, age, pregnant, last];
+  if (state.aboutDraft) inputs.forEach((input) => { input.value = state.aboutDraft[input.dataset.field] || ""; });
   const send = async (skipAll) => {
+    state.aboutDraft = Object.fromEntries(inputs.map((input) => [input.dataset.field, input.value]));
     const body = {};
     for (const input of [name, age, pregnant, last]) {
       body[input.dataset.field] = skipAll || !input.value.trim() ? null : input.value.trim();
     }
     for (const b of [save, skip]) b.disabled = true;
-    showError("");
     try {
       await api("POST", "/about", body);
+      state.aboutDraft = null;
       state.lastMessage = null;
       const given = Object.values(body).some((v) => v !== null);
       state.thread.push({ who: "agent", ack: given ? "ackAbout" : "ackAboutSkipped" });
@@ -845,8 +872,7 @@ function aboutForm() {
       renderThread();
       revealAfterReply(state.plan);
     } catch (err) {
-      for (const b of [save, skip]) b.disabled = false;
-      showError(err.message);
+      sayError(err);   // the form is drawn again, with what she typed
     }
   };
   form.addEventListener("submit", (e) => { e.preventDefault(); send(false); });
@@ -889,7 +915,8 @@ function renderThread() {
     if (m.about) {
       // Answered only while it is the newest message; after that it stays as said.
       const li = el("li", { cls: "msg agent about" }, el("p", { cls: "agent-question", text: t.aboutAsk }));
-      if (i === state.thread.length - 1 && !state.questionsEnded) {
+      // Still open after a problem message, so she can try again.
+      if (state.thread.slice(i + 1).every((x) => x.problem) && !state.questionsEnded) {
         li.append(el("p", { cls: "hint", text: t.aboutHint }), aboutForm());
       }
       return li;
@@ -909,7 +936,7 @@ function renderThread() {
         el("span", { cls: "thinking-dot", attrs: { "aria-hidden": "true" } }),
         el("span", { text: t.thinking }));
     }
-    const li = el("li", { cls: `msg agent ${m.urgent ? "urgent" : ""} ${i === live ? "live" : ""}`.trim() });
+    const li = el("li", { cls: `msg agent ${m.urgent ? "urgent" : ""} ${m.problem ? "problem" : ""} ${i === live ? "live" : ""}`.replace(/\s+/g, " ").trim() });
     if (m.text) li.append(el("p", { text: m.text, dir: "auto" }));
     if (m.ack) li.append(el("p", { text: t[m.ack] }));
     if (m.decision) {
@@ -1069,10 +1096,13 @@ function visitForm() {
   // A refused visit is not stored; what she typed comes back into the form.
   const inputs = { when, who, raised, told, examined, imaging, referred };
   for (const [k, input] of Object.entries(inputs)) if (state.visitDraft) input.value = state.visitDraft[k] || "";
+  // What she typed survives the thread being redrawn (a refusal, a problem).
+  const keep = () => {
+    state.visitDraft = Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, input.value]));
+  };
   const send = async (save, done) => {
-    if (save && !who.value.trim()) { showError(t.visitWhoNeeded); who.focus(); return; }
+    if (save && !who.value.trim()) { keep(); sayError("visitWhoNeeded"); return; }
     buttons.forEach((b) => { b.disabled = true; });
-    showError("");
     try {
       if (save) {
         const result = await api("POST", "/encounter", { date: when.value || null, clinician: who.value.trim(),
@@ -1099,8 +1129,8 @@ function visitForm() {
       renderThread();
       revealAfterReply(state.plan);
     } catch (err) {
-      buttons.forEach((b) => { b.disabled = false; });
-      showError(err.message);
+      keep();
+      sayError(err);
     }
   };
   form.addEventListener("submit", (e) => { e.preventDefault(); send(true, true); });
@@ -1112,7 +1142,6 @@ function visitForm() {
 async function answerChoice(id, value, row, button) {
   for (const b of row.querySelectorAll("button")) b.disabled = true;
   button.classList.add("chosen");
-  showError("");
   state.lastMessage = null;   // a choice is not a message: its line would be stale
   try {
     if (id === "sensitive_questions") {
@@ -1131,7 +1160,7 @@ async function answerChoice(id, value, row, button) {
     revealAfterReply(state.plan);
   } catch (err) {
     for (const b of row.querySelectorAll("button")) b.disabled = false;
-    showError(err.message);
+    sayError(err);
   }
 }
 
@@ -1400,7 +1429,6 @@ function renderStages(result, animate = true) {
 async function switchRecord(path) {
   const buttons = [$("new-record"), $("back-sample")];
   buttons.forEach((b) => { b.disabled = true; });
-  showError("");
   try {
     await api("POST", path, {});
     clearStageTimers();
@@ -1418,7 +1446,7 @@ async function switchRecord(path) {
     setLang(state.lang);
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   } catch (err) {
-    showError(err.status === 429 ? T().tooMany : err.message);
+    sayError(err);
   } finally {
     buttons.forEach((b) => { b.disabled = false; });
   }
@@ -1451,11 +1479,11 @@ function guardSays(guard) {
 }
 
 async function send(text) {
-  const button = $("send");
-  showError("");
-  if (!text.trim()) { showError(T().emptyNarrative); return; }
-  if (text.length > LIMIT) { showError(T().overCap); return; }
-  button.disabled = true;
+  // Nothing to send: nothing goes out, and nothing is said.
+  if (!text.trim() || state.sending) return;
+  if (text.length > LIMIT) { sayError("overCap"); return; }
+  state.sending = true;
+  canSend();
   const context = state.context, contextItem = state.contextItem;
   const body = { narrative: text };
   if ($("appointment").value) body.appointment = $("appointment").value;
@@ -1519,9 +1547,10 @@ async function send(text) {
     updateCounter();
     // Nothing ran to show: back to the last message's stages, or to none.
     if (state.result) renderStages(state.result, false); else silentStages();
-    showError(err.status === 429 ? T().tooMany : err.message);
+    sayError(err);
   } finally {
-    button.disabled = false;
+    state.sending = false;
+    canSend();
   }
 }
 
@@ -1530,6 +1559,7 @@ function updateCounter() {
   const n = box.value.length;
   $("counter").textContent = `${n.toLocaleString()} / ${LIMIT.toLocaleString()}`;
   $("counter").classList.toggle("over", n > LIMIT);
+  canSend();
   // One row to start; it grows with what she writes (CSS caps it).
   box.style.height = "auto";
   box.style.height = `${box.scrollHeight + 2}px`;
@@ -1540,9 +1570,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("narrative").addEventListener("input", updateCounter);
   // Enter sends; Shift+Enter is a new line. Never mid-composition (Arabic IMEs).
   $("narrative").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !$("send").disabled) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      // Enter never adds a line, and with nothing to send it does nothing.
       e.preventDefault();
-      send($("narrative").value);
+      if (!$("send").disabled) send($("narrative").value);
     }
   });
   $("download").addEventListener("click", downloadBrief);
@@ -1566,7 +1597,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       b.addEventListener("click", () => { clearContext(); $("narrative").value = p.text; updateCounter(); send(p.text); });
       return b;
     }));
-  }).catch((err) => showError(err.message));
+  }).catch((err) => sayError(err));
   const panel = $("instrument");
   if (!reduced) {
     panel.addEventListener("pointermove", (e) => {
@@ -1583,5 +1614,5 @@ document.addEventListener("DOMContentLoaded", async () => {
     state.thread.push({ who: "agent", intro: true });
     aboutOrAsk();
     setLang(state.lang);
-  } catch (err) { showError(err.message); }
+  } catch (err) { sayError(err); }
 });
