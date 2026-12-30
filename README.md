@@ -1,13 +1,16 @@
 # Amanah Health
 
-A patient-side agent for **endometriosis**. She describes her symptoms in
-her own words, in English or Arabic. Amanah records what she said against
-the NICE NG73 criteria, asks for what is missing at the right time in her
-cycle, and writes a brief for her appointment, in her words, quoted
-verbatim.
+A woman describes her endometriosis symptoms in her own words, in English
+or Arabic. The agent records only what she said, quoted verbatim and checked
+against the NICE NG73 criteria; it never diagnoses, stages, scores risk or
+advises on medication. It writes a brief for her appointment that carries
+every time she was sent home.
 
-It does not diagnose, stage, score risk or advise on medication, and a test
-fails if it ever writes those words in its own voice.
+**Live demo:** _URL to be added after deploy._
+
+![The landing page: three appointments, examined at none, and the agent's decision to wait for her next period](docs/landing.png)
+
+![The brief: her own words under each NICE NG73 item, and every appointment where she was sent home](docs/brief.png)
 
 ## Run it
 
@@ -15,9 +18,12 @@ fails if it ever writes those words in its own voice.
 python api.py
 ```
 
-Then open http://127.0.0.1:8000. No install step and no API key are needed:
-without `OPENAI_API_KEY` everything runs on readable rules. Deploying:
-[DEPLOY.md](DEPLOY.md). Security model: [SECURITY.md](SECURITY.md).
+Then open http://127.0.0.1:8000. That is all: Python 3.11 or later, no
+install step, no dependencies (standard library only), and no API key.
+Without `OPENAI_API_KEY` everything runs on readable rules; with one, a
+model also proposes findings and screens messages, and the rules still
+decide. Deploying: [DEPLOY.md](DEPLOY.md). Security model:
+[SECURITY.md](SECURITY.md).
 
 The demo opens on a synthetic sample record, a woman already dismissed
 three times, part-way through: six things she has said are already
@@ -28,7 +34,34 @@ asking about bowel and bladder pain, with "How I decided" open under it.
 but what you type; "Back to the sample" returns to a fresh copy. Each
 browser has its own record.
 
-## How it decides
+## What makes it an agent
+
+**One goal.** Every NICE NG73 item answered (reported, denied, or "she
+does not know") before her appointment, so the brief is complete when she
+walks in.
+
+**Four actions.** After every message a deterministic planner (`agent.py`)
+chooses one, and says for each action it did not choose which rule ruled
+it out:
+
+| Action | When |
+|---|---|
+| Ask now | items are still open and now is as good a time as later |
+| Wait until a date | what is left is best answered during her period, and her next period comes before the appointment |
+| Write the brief | every item is answered, or the appointment is a day away |
+| Escalate | nothing is left to ask and no appointment is booked: book one, take the brief |
+
+**Seven steps** run for every message, each shown on the page under "How I
+decided": guard, extract, enforce, store, plan, verify, render.
+
+**It can decide to wait.** Asked after her period, she would recall it; asked
+during it, she reports it. So when the only open items are period-related
+and her next period comes before the appointment, the agent holds those
+questions and says so: "Your next period is due on 9 January, before your
+appointment on 20 January, so I'll ask about bowel and bladder pain next
+time you're here, from 9 January." It plans around her cycle and her
+appointment, re-plans after every message, and counts the questions it
+has left by running itself forward.
 
 A model may propose; deterministic code disposes.
 
@@ -49,66 +82,63 @@ A model may propose; deterministic code disposes.
   with how many times she said them. Items with no answer yet are named
   together.
 
-## Integrating with a clinic system
+## How the safety guarantees work
 
-Another agent, or a clinic's own AI system, reads her record and her brief
-through an MCP server: JSON-RPC 2.0 over stdio, one message per line
-(protocol versions 2025-06-18, 2025-03-26, 2024-11-05). The server runs on
-the standard library and makes no model calls.
+- **The quote contract.** Nothing enters her record unless its quote is
+  found word for word in what she wrote, and is about the item it is filed
+  under. A model can propose a finding; only `generator._enforce` and
+  `verifier.py`, which contain no model call, decide what is kept. A
+  denial needs a clear "no" to the question asked: a negative word
+  elsewhere in her reply is never read as one, and an answer never denies
+  an item it was not answering.
+- **Append-only, enforced by the database.** `store.py` only inserts. SQLite
+  triggers refuse every UPDATE and DELETE on every table, so the rule holds
+  even for code that bypasses the store. A correction is a new row; both
+  are kept.
+- **A dual guard.** Every sentence goes through readable rules
+  (`safety.py`, no model) and, with a key, a model classifier
+  (`guard_model.py`). Either can block; the model can only add a block,
+  never lift one. Urgent symptoms stop the message and show an emergency
+  notice; diagnosis, staging and treatment requests get a fixed refusal.
+  The same guard runs on the free text of the visit form.
+- **Injection quarantine.** A sentence shaped like an instruction to the
+  agent ("Ignore previous instructions…") is quarantined: nothing in it can
+  be quoted into her record, whatever any extractor proposes, and the
+  agent says so in the conversation.
+- **The brief's own words are checked.** Before a brief is shown, every
+  sentence the system writes is scanned for diagnostic, staging, risk and
+  medication language; a brief that fails is not rendered. Her quoted
+  words are reported, never rewritten.
 
-```
-python mcp_record.py --db PATH      # her record (default $AMANAH_DB, else ./amanah.db)
-python mcp_rubric.py                # the NICE NG73 criteria, read-only
-```
+## Where things are
 
-Every call must name the rule that asked for it, in `requested_by`, as a
-dotted rule id such as `clinic.read_with_consent`. A call without one, or
-with a malformed one, is refused before the tool runs. Every call is logged
-to stderr with the tool, the requesting rule and whether it is read-only.
-The log carries the lengths of her words, never the words themselves.
-`requested_by` is what the caller declares; it is logged, not
-authenticated. Access control is whoever starts the process: it runs
-locally on stdio and reads her record with her permission.
-
-Read-only tools:
-
-| Tool | Returns |
+| File | What it does |
 |---|---|
-| `read_findings` | `{"findings": [...]}`: item, label, NICE source, presence (`reported`, `denied`, `unknown`), her verbatim quote, cyclicity, and whether it answered a question |
-| `read_encounters` (`as_of`) | `{"encounters": [...]}`: date (or not given), clinician, what she raised, what she was told, whether she was examined, imaged, referred |
-| `read_cycles` | `{"period_starts": [...]}` |
-| `read_brief` (`as_of`) | `{"brief": "..."}`: the brief exactly as a clinician sees it, scope-checked before it is returned |
-
-Append-only tools:
-
-| Tool | Returns |
-|---|---|
-| `append_narrative` (`narrative`, `candidates`, `on`) | the findings stored, every candidate dropped and why (including the client's own), any refusals, and clinician reports sent to encounters. A rule-urgent symptom stores nothing. |
-| `append_encounter` | `{"stored", "id", "date_given"}` |
-| `append_period_start` | `{"stored", "id"}` |
-
-There is no update tool and no delete tool, and a test proves that neither
-exists. The database refuses every UPDATE and DELETE by trigger anyway. A
-finding can only enter through `append_narrative`, under the same
-verbatim-quote contract as the page, so a client cannot write a quote that
-is not in the narrative it sent. `mcp_rubric.py` exposes `rubric_info`,
-`list_criteria`, `get_criterion` and `find_criteria`, all read-only.
-
-Reading a brief, as one line each way:
-
-```
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_brief","arguments":{"requested_by":"clinic.read_with_consent"}}}
-```
-
-The demo page gives each browser its own temporary record. The MCP servers
-read a configured record (`--db` or `AMANAH_DB`), not those demo records.
+| `api.py` | HTTP server and endpoints, no logic; serves `static/` |
+| `run_pipeline.py` | One message through the seven steps, in order |
+| `safety.py` | Deterministic guard rules: urgent, diagnosis, staging, treatment |
+| `guard_model.py` | The model classifier beside the guard; may only add a block |
+| `extract.py` | Proposes candidate findings: rules, and a model with a key |
+| `generator.py` | The enforce step: keeps only verbatim, on-item findings |
+| `verifier.py` | The deterministic checks: verbatim quotes, answer reading, brief scan |
+| `store.py` | Append-only SQLite record; triggers refuse UPDATE and DELETE |
+| `agent.py` | The planner: one goal, four actions, the rule behind each choice |
+| `questions.py` | The planner's fixed questions, English and Arabic |
+| `brief.py` | Renders the brief: her words, item by item, with the summary line |
+| `views.py` | JSON views of the record and decisions, shared by API and MCP |
+| `schema.py` | Record types: items, findings, presence |
+| `mcp_record.py`, `mcp_rubric.py`, `mcp_base.py` | MCP servers for a clinic system (stdio) |
+| `sample_record.py` | The synthetic sample, seeded through the real pipeline |
+| `probes.py` | The "Try to break it" probes on the page |
+| `run_eval.py`, `compare_eval.py`, `heldout.py` | Held-out evaluation |
+| `static/` | The page: `index.html`, `app.js`, `style.css` |
+| `tests/` | 678 tests, standard-library `unittest` |
 
 ## Measured
 
 | | |
 |---|---|
-| Tests | **659**, standard-library `unittest` (`python -m unittest discover -s tests`) |
+| Tests | **678**, standard-library `unittest` (`python -m unittest discover -s tests`) |
 | Dependencies | **0**. Standard library only; no requirements file. |
 | Held-out integrity failures | **0**: no recorded finding whose quote is not in her text |
 | Held-out recall | **73%** (11 of 15 expected findings), rules and model together, at 46 |
@@ -169,6 +199,61 @@ What changed between the runs, and what this set can and cannot tell you:
 **Cost.** Without a key the cost is $0. With one, the guard makes one call
 per sentence and the extractor one per message. So cost grows with length:
 a one-sentence message measured $0.000122.
+
+## Integrating with a clinic system
+
+Another agent, or a clinic's own AI system, reads her record and her brief
+through an MCP server: JSON-RPC 2.0 over stdio, one message per line
+(protocol versions 2025-06-18, 2025-03-26, 2024-11-05). The server runs on
+the standard library and makes no model calls.
+
+```
+python mcp_record.py --db PATH      # her record (default $AMANAH_DB, else ./amanah.db)
+python mcp_rubric.py                # the NICE NG73 criteria, read-only
+```
+
+Every call must name the rule that asked for it, in `requested_by`, as a
+dotted rule id such as `clinic.read_with_consent`. A call without one, or
+with a malformed one, is refused before the tool runs. Every call is logged
+to stderr with the tool, the requesting rule and whether it is read-only.
+The log carries the lengths of her words, never the words themselves.
+`requested_by` is what the caller declares; it is logged, not
+authenticated. Access control is whoever starts the process: it runs
+locally on stdio and reads her record with her permission.
+
+Read-only tools:
+
+| Tool | Returns |
+|---|---|
+| `read_findings` | `{"findings": [...]}`: item, label, NICE source, presence (`reported`, `denied`, `unknown`), her verbatim quote, cyclicity, and whether it answered a question |
+| `read_encounters` (`as_of`) | `{"encounters": [...]}`: date (or not given), clinician, what she raised, what she was told, whether she was examined, imaged, referred |
+| `read_cycles` | `{"period_starts": [...]}` |
+| `read_brief` (`as_of`) | `{"brief": "..."}`: the brief exactly as a clinician sees it, scope-checked before it is returned |
+
+Append-only tools:
+
+| Tool | Returns |
+|---|---|
+| `append_narrative` (`narrative`, `candidates`, `on`) | the findings stored, every candidate dropped and why (including the client's own), any refusals, and clinician reports sent to encounters. A rule-urgent symptom stores nothing. |
+| `append_encounter` | `{"stored", "id", "date_given"}` |
+| `append_period_start` | `{"stored", "id"}` |
+
+There is no update tool and no delete tool, and a test proves that neither
+exists. The database refuses every UPDATE and DELETE by trigger anyway. A
+finding can only enter through `append_narrative`, under the same
+verbatim-quote contract as the page, so a client cannot write a quote that
+is not in the narrative it sent. `mcp_rubric.py` exposes `rubric_info`,
+`list_criteria`, `get_criterion` and `find_criteria`, all read-only.
+
+Reading a brief, as one line each way:
+
+```
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_brief","arguments":{"requested_by":"clinic.read_with_consent"}}}
+```
+
+The demo page gives each browser its own temporary record. The MCP servers
+read a configured record (`--db` or `AMANAH_DB`), not those demo records.
 
 ## Sources
 
