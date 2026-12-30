@@ -104,29 +104,48 @@ read a configured record (`--db` or `AMANAH_DB`), not those demo records.
 
 | | |
 |---|---|
-| Tests | **505**, standard-library `unittest` (`python -m unittest discover -s tests`) |
+| Tests | **542**, standard-library `unittest` (`python -m unittest discover -s tests`) |
 | Dependencies | **0**. Standard library only; no requirements file. |
 | Held-out integrity failures | **0**: no recorded finding whose quote is not in her text |
 | Held-out recall | **73%** (11 of 15 expected findings), rules and model together |
-| Held-out invented findings | **9** (see below) |
+| Held-out invented findings | **8** (see below) |
 | Cost per narrative | **$0.000267**, gpt-4o-mini, model guard and extractor on |
 
-**Held-out evaluation.** Ten unseen narratives with 15 expected findings,
-run once on 2026-12-30 at commit 14a, with nothing tuned before. The exact
-output is in `heldout_results.txt`.
+**Held-out evaluation.** Ten narratives with 15 expected findings, run
+with `python compare_eval.py --model` (gpt-4o-mini, temperature 0). It has
+been run twice, each time once, with nothing tuned against the result:
 
 | | rules | model | model + rules |
 |---|---|---|---|
+| **at commit b6c7119 (part 34), 2026-12-30** | | | |
+| invented findings | 7 | 1 | **8** |
+| recall | 60.0% | 66.7% | **73.3%** |
+| integrity failures | 0 | 0 | **0** |
+| **at commit 14a, 2026-12-30 (first run)** | | | |
 | invented findings | 9 | 1 | 9 |
 | recall | 60.0% | 66.7% | 73.3% |
 | integrity failures | 0 | 0 | 0 |
 
+The exact output of each run is in `heldout_results_35.txt` and
+`heldout_results.txt`.
+
 An *invented* finding is an item and presence the hand labels do not
 contain. It is still quoted verbatim from her text, so it is never a
 fabricated quote. That is the eval's headline metric, and it is not zero.
-Three rule fixes (15a–c) were made after the held-out run. A rules-only
-re-run today gives 7 invented and 60% recall, but that is no longer a clean
-held-out number.
+
+What changed between the runs, and what this set can and cannot tell you:
+
+- Recall and integrity are unchanged. Invented findings fell from 9 to 8 with
+  the model on, and from 9 to 7 for the rules alone. Two invented urinary
+  findings went (H2, H6), and one invented painkiller finding came in from
+  the pooled model column (H1).
+- **This is no longer an unseen set.** It was first run at 14a, and three
+  rule fixes (15a–c) were made after seeing that result. The second run is
+  a fair before-and-after on the same cases, but not a fresh held-out
+  measure.
+- The harness reads each narrative as a whole, with no question open. It
+  measures extraction and the verifier. It does not exercise the answer path
+  (her replies to the agent's questions, changed in 31–34) or the guard.
 
 **Cost.** Without a key the cost is $0. With one, the guard makes one call
 per sentence and the extractor one per message. So cost grows with length:
@@ -156,13 +175,15 @@ visit reaches the third."
   assessment.
 - **Recall is 60–73%.** A finding that is missed shows as "not mentioned",
   never as denied. The held-out set is ten synthetic cases.
-- **Invented findings exist** (9 of 20 recorded on the held-out set with
+- **Invented findings exist** (8 of 19 recorded on the held-out set with
   the model on): real quotes of hers placed under an item the labels did
   not expect.
-- **Answers to the agent's questions** use a closed list: a bare yes or no
-  for yes/no questions, "I don't know" for any question, or her own words
-  for the three open ones. Words that clearly belong to another item are
-  stored there, and the open question is left unanswered.
+- **Answers to the agent's questions** are read from her words by fixed
+  rules: a leading yes or no, then a negation, a frequency ("sometimes") or
+  a pain word; "I don't know"; her own words for the three open questions.
+  The model is shown the question, but her words decide. A reply the rules
+  cannot read is asked again in other words, so an unusual way of saying
+  yes or no can take two tries.
 - **A failed model call** falls back to rules silently. The guard's model
   column then still shows "allowed", as if the model had answered.
 - **Arabic:** the page is fully Arabic, but the downloaded text brief is in
@@ -176,3 +197,44 @@ visit reaches the third."
   stdio.
 - **Pacing:** the stage-by-stage display replays, about 400 ms apart, a
   pipeline the server has already finished.
+
+### Found in a user walkthrough, not yet fixed
+
+From a walkthrough of the real page, in English and Arabic, with the model
+on. The numbers are the walkthrough's.
+
+- **Reloading the page loses the conversation (8).** Her record is kept,
+  but the messages that built it are gone after a reload.
+- **Switching language does not switch the agent (9).** The agent's
+  questions and choices stay in the language of her record, so an Arabic
+  page can show an English question, and the reverse.
+- **A clinician's words inside a longer message are missed (12).** "The GP
+  said…" on its own is recorded in her appointment history. "…she told me
+  it was stress" in the middle of a paragraph is not, and nothing says so.
+- **The first view does not explain itself (13).** There is no greeting or
+  one-line introduction. The sample is "a woman already dismissed three
+  times", yet the agent asks the visitor "you" its questions, so it is not
+  clear whose record she is answering for.
+- **Several asks arrive at once (14).** A question can come with two choice
+  cards under it, and "I have 2 more after this" does not count the cards.
+- **Booking used to read as history (15).** This one is fixed: since 34 a
+  booked appointment reads "appointment booked for …".
+- **Replies to ordinary messages are robotic (16).** "Thank you" gets "This
+  message changed nothing in your record". A question such as "What should
+  I say to my doctor?" gets no acknowledgement, and the same closing line
+  repeats word for word.
+- **A refusal can miss the point of her question (17).** "Is this normal?"
+  is refused with "I can't tell you whether you have endometriosis", though
+  she did not mention endometriosis.
+- **The brief's wording leaks into the chat (18).** A reply says "Family
+  history added (she does not know)", in the third person, to the woman it
+  is talking to. Item names are long clinical labels.
+- **One Arabic count is ungrammatical (19).** "لديّ بعد هذا 2 أسئلة" should
+  use the dual, سؤالان.
+- **Two different declines read the same (20).** "Not relevant right now"
+  and "Prefer not to say" both appear in the brief as "she chose not to be
+  asked".
+- **"Back to the sample" shows on the sample (21),** where it only resets it.
+- **Some of the screen is unexplained (22).** The criteria bars have no
+  labels, and "NICE 1.3.1" and "append-only record" are not explained to a
+  first-time visitor.

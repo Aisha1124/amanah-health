@@ -1,0 +1,60 @@
+Amanah Health: held-out evaluation, re-run once on current code, nothing tuned before or after
+Recorded 2026-12-30, at commit b6c7119 (master, part 34). heldout.py unchanged since 14a.
+The earlier run, at commit 14a, is in heldout_results.txt.
+Output below is the terminal output of the command, copied exactly.
+
+################################################################################
+$ python compare_eval.py --model          (key from .env; gpt-4o-mini, temperature 0)
+################################################################################
+10 held-out cases, the same cases for every column
+
+                               rules           llm   llm + rules
+INVENTED FINDINGS                  7             1             8
+recall                         60.0%         66.7%         73.3%
+integrity failures                 0             0             0
+
+== rules: 10 held-out cases ==
+  INVENTED FINDINGS:   7
+  recall:              9/15 (60.0%)
+  integrity failures:  0
+    invented  [H2] deep_dyspareunia reported
+    invented  [H2] dysmenorrhoea denied
+    invented  [H5] deep_dyspareunia denied
+    invented  [H5] symptom_duration reported
+    invented  [H6] movement_posture_pain reported
+    invented  [H7] analgesia_response reported
+    invented  [H10] orgasm_pain reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] deep_dyspareunia reported
+    missed    [H5] infertility reported
+    missed    [H10] orgasm_pain denied
+
+== llm: 10 held-out cases ==
+  INVENTED FINDINGS:   1
+  recall:              10/15 (66.7%)
+  integrity failures:  0
+    invented  [H1] analgesia_response denied
+    missed    [H1] analgesia_response reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] infertility reported
+
+== llm + rules: 10 held-out cases ==
+  INVENTED FINDINGS:   8
+  recall:              11/15 (73.3%)
+  integrity failures:  0
+    invented  [H1] analgesia_response denied
+    invented  [H2] deep_dyspareunia reported
+    invented  [H2] dysmenorrhoea denied
+    invented  [H5] deep_dyspareunia denied
+    invented  [H5] symptom_duration reported
+    invented  [H6] movement_posture_pain reported
+    invented  [H7] analgesia_response reported
+    invented  [H10] orgasm_pain reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] infertility reported
