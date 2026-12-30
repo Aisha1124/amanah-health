@@ -144,6 +144,51 @@ class ThreadShowsEachQuestionOnce(unittest.TestCase):
         self.assertNotIn("list.replaceChildren(...state.thread.map(", JS)
 
 
+class Walkthrough(unittest.TestCase):
+    """Fixes from a recorded walkthrough: layout and the words she reads."""
+
+    def test_the_thread_has_no_inner_scrollbar_and_the_composer_stays_in_view(self):
+        thread = re.search(r"\.thread \{[^}]*\}", CSS).group(0)
+        self.assertNotIn("overflow", thread)
+        self.assertNotIn("max-height", thread)
+        self.assertNotIn("list.scrollTop", JS)
+        composer = re.search(r"\.composer \{[^}]*\}", CSS).group(0)
+        self.assertIn("position: sticky", composer)
+        self.assertIn("bottom: 0", composer)
+        self.assertNotRegex(CSS, r"\.her[ ,][^{]*\{[^}]*position: sticky")
+
+    def test_the_brief_comes_into_view_when_nothing_is_left_to_ask(self):
+        self.assertIn('$("brief").scrollIntoView(', JS)
+        self.assertIn("return Boolean(d) && !(d.prompts.length || (d.choices || []).length);", JS)
+        self.assertEqual(JS.count("revealAfterReply("), 3)  # defined, after send, after a choice
+        self.assertIn("grid-template-columns: 1.25fr 1fr 1fr", CSS)
+
+    def test_no_model_says_why(self):
+        self.assertIn('notRunning: "no API key — rules only"', JS)
+        self.assertNotIn('"not running"', JS)
+
+    def test_the_plan_panel_shows_no_internal_rationale_and_no_questions(self):
+        self.assertNotIn("text: d.rationale", JS)
+        self.assertNotIn("d.prompts.map(", JS)
+        self.assertNotIn("d.held_prompts.map((q) => el(\"li\"", JS)
+        self.assertNotIn('cls: "questions"', JS)
+
+    def test_every_rule_has_plain_words_in_both_languages(self):
+        import agent
+        rules = set(re.findall(r"^\s+(\w+\.\w+)\s{2,}", agent.__doc__, re.M))
+        self.assertTrue(rules)
+        for rule in rules:
+            with self.subTest(rule=rule):
+                self.assertEqual(JS.count(f'"{rule}": ('), 2)
+
+    def test_plain_words_carry_no_item_ids(self):
+        block = JS[JS.index("    why: {"):JS.index("whyDate:")]
+        import schema
+        for item in schema.TrackedItem:
+            for form in (item.value, item.value.replace("_", " ")):
+                self.assertNotIn(form, block)
+
+
 class SampleRecord(unittest.TestCase):
     def test_label_only_when_the_record_is_the_sample(self):
         self.assertIn("Sample record — synthetic, for demonstration", JS)

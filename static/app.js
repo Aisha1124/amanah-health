@@ -65,7 +65,7 @@ const STR = {
     category: { urgent: "urgent", diagnosis: "diagnosis", staging: "staging", treatment: "treatment" },
     tokens: (n) => `${n} tokens`, inSection: (r, s) => `${r} in ${s}`,
     readOnly: "read-only", appendOnlyTool: "append-only",
-    rules: "rules", model: "model", notRunning: "not running", quarantined: "quarantined: unquotable",
+    rules: "rules", model: "model", notRunning: "no API key — rules only", quarantined: "quarantined: unquotable",
     toEncounters: (who) => `→ encounters · ${who}`,
     addedBlock: "guards disagree: the model ADDED a block (it may only add)",
     ruleStands: "guards disagree: the rule's block stands (a model cannot lift it)",
@@ -89,7 +89,21 @@ const STR = {
     action: { ASK_NOW: "Ask now", WAIT_UNTIL: "Wait", BRIEF: "Brief now", ESCALATE: "Escalate" },
     waitAction: (d) => `Wait until ${d}`, refusedToWait: "Refused to wait",
     offersBrief: "Offers the brief as it stands, to take to an appointment.",
-    rationaleLabel: "the rule's own words",
+    rationaleLabel: "why",
+    why: {
+      "ask.now": () => "These have not come up yet, and today is as good a time to answer them as later.",
+      "ask.cycle_unknown": () => "Some of these are best answered during a period, but there are not yet two period dates to tell when your next one is, so I'm asking now.",
+      "wait.next_period": (d) => `What is left is best answered during your period. Your next one is expected on ${fmtDate(d.until)}, before your appointment, so I'll ask then.`,
+      "wait.refused": () => "What is left is best answered during a period, but your next one is expected after your appointment, so I'm asking now.",
+      "brief.goal_met": () => "Every NICE question has an answer, yes or no. Your brief is ready.",
+      "brief.deadline": () => "Your appointment is very close, so the brief goes now. Anything not yet answered shows as not mentioned.",
+      "escalate.no_appointment": () => "There is no appointment in the record yet. Book one, and take the brief as it stands.",
+    },
+    whyConsent: "Questions about sex are only asked with your permission.",
+    whyDate: "One question asks when an appointment was, because the date was not given.",
+    askedInThread: (n) => `${n} question${n === 1 ? "" : "s"}, asked in the conversation.`,
+    heldInThread: (n, d) => `${n} question${n === 1 ? "" : "s"} held until ${d}.`,
+    choicesInThread: (n) => `${n} choice${n === 1 ? "" : "s"} offered in the conversation.`,
     scan1: (s) => `${s.forbidden_terms} forbidden terms · ${s.system_segments_scanned} system segments scanned · ${s.forbidden_found} found`,
     scan2: (s) => `${s.quoted_segments_not_scanned} quoted segments not scanned (her words, attributed clinicians) · ${s.guideline_references_exempt} guideline references exempt`,
     briefReady: "Brief ready", briefReadyEmpty: "Brief ready: the record is empty",
@@ -147,7 +161,7 @@ const STR = {
     category: { urgent: "عاجل", diagnosis: "سؤال تشخيص", staging: "سؤال مرحلة", treatment: "سؤال علاج" },
     tokens: (n) => `${n} رمز`, inSection: (r, s) => `${r} في ${s}`,
     readOnly: "قراءة فقط", appendOnlyTool: "إضافة فقط",
-    rules: "القواعد", model: "النموذج", notRunning: "غير مُشغَّل", quarantined: "معزول: لا يُقتبس",
+    rules: "القواعد", model: "النموذج", notRunning: "لا مفتاح للنموذج — القواعد فقط", quarantined: "معزول: لا يُقتبس",
     toEncounters: (who) => `← المواعيد · ${who}`,
     addedBlock: "اختلف الحارسان: النموذج أضاف منعًا (يمكنه الإضافة فقط)",
     ruleStands: "اختلف الحارسان: منع القاعدة باقٍ (لا يستطيع النموذج رفعه)",
@@ -171,7 +185,21 @@ const STR = {
     action: { ASK_NOW: "أسأل الآن", WAIT_UNTIL: "انتظار", BRIEF: "الملخّص الآن", ESCALATE: "تصعيد" },
     waitAction: (d) => `انتظار حتى ${d}`, refusedToWait: "رفض الانتظار",
     offersBrief: "يعرض الملخّص كما هو، لتأخذيه إلى موعد.",
-    rationaleLabel: "كلمات القاعدة نفسها",
+    rationaleLabel: "لماذا",
+    why: {
+      "ask.now": () => "لم تُذكر هذه بعد، واليوم وقت مناسب للإجابة عنها مثل أي وقت لاحق.",
+      "ask.cycle_unknown": () => "بعض هذه يُجاب عنه أفضل أثناء الدورة، لكن لا يوجد بعدُ تاريخان للدورة لمعرفة موعد دورتكِ القادمة، لذا أسأل الآن.",
+      "wait.next_period": (d) => `ما تبقّى يُجاب عنه أفضل أثناء الدورة. دورتكِ القادمة متوقعة في ${fmtDate(d.until)}، قبل موعدكِ، لذا سأسأل حينها.`,
+      "wait.refused": () => "ما تبقّى يُجاب عنه أفضل أثناء الدورة، لكن دورتكِ القادمة متوقعة بعد موعدكِ، لذا أسأل الآن.",
+      "brief.goal_met": () => "لكل سؤال من أسئلة NICE إجابة، نعم أو لا. ملخّصكِ جاهز.",
+      "brief.deadline": () => "موعدكِ قريب جدًا، لذا يُرسَل الملخّص الآن. ما لم يُجب عنه بعد يظهر على أنه لم يُذكر.",
+      "escalate.no_appointment": () => "لا يوجد موعد في السجلّ بعد. احجزي موعدًا، وخذي الملخّص كما هو.",
+    },
+    whyConsent: "لا تُطرح أسئلة عن العلاقة الجنسية إلا بإذنكِ.",
+    whyDate: "أحد الأسئلة عن تاريخ موعد، لأن التاريخ لم يُذكر.",
+    askedInThread: (n) => (n === 1 ? "سؤال واحد، في المحادثة." : `${n} أسئلة، في المحادثة.`),
+    heldInThread: (n, d) => (n === 1 ? `سؤال واحد مؤجَّل حتى ${d}.` : `${n} أسئلة مؤجَّلة حتى ${d}.`),
+    choicesInThread: (n) => (n === 1 ? "خيار واحد معروض في المحادثة." : `${n} خيارات معروضة في المحادثة.`),
     scan1: (s) => `${s.forbidden_terms} مصطلحًا محظورًا · ${s.system_segments_scanned} مقطعًا من نص النظام فُحص · ${s.forbidden_found} وُجد`,
     scan2: (s) => `${s.quoted_segments_not_scanned} مقطعًا مقتبسًا لم يُفحص (كلماتها، وأقوال الأطباء المنسوبة) · ${s.guideline_references_exempt} مرجعًا للإرشادات مُستثنى`,
     briefReady: "الملخّص جاهز", briefReadyEmpty: "الملخّص جاهز: السجلّ فارغ",
@@ -410,9 +438,14 @@ function flags(e) {
 
 function renderBrief(rec) {
   const t = T();
-  const body = $("brief-body");
-  body.replaceChildren();
+  // Three columns: the six 1.3.1 items; 1.3.2 and supplementary; the counts,
+  // her preference, her appointments and the source.
+  const cols = [el("div", { cls: "brief-col" }), el("div", { cls: "brief-col" }),
+                el("div", { cls: "brief-col" })];
+  $("brief-body").replaceChildren(el("div", { cls: "brief-cols" }, ...cols));
+  let body = cols[0];
   for (const group of ["1.3.1", "1.3.2", "supplementary"]) {
+    if (group === "1.3.2") body = cols[1];
     const box = el("div", { cls: "brief-group" }, el("h3", { text: t.group[group] }));
     for (const c of rec.criteria.filter((x) => x.group === group)) {
       const said = rec.findings.filter((f) => f.item === c.item);
@@ -435,6 +468,7 @@ function renderBrief(rec) {
     }
     body.append(box);
   }
+  body = cols[2];
   const t131 = rec.tally["1.3.1"];
   body.append(el("div", { cls: "counts" }, el("div", { text: t.counts131(t131) }),
                  el("div", { text: t.counts132(t[rec.tally["1.3.2"]]) })));
@@ -504,7 +538,27 @@ function renderThread() {
     if (m.decision) appendDecision(li, m.decision);
     return li;
   }));
-  list.scrollTop = list.scrollHeight;
+}
+
+// After a reply: with nothing left for her to answer, the brief comes into
+// view; while questions are pending, her newest reply does, above the composer.
+function nothingToAsk(d) {
+  return Boolean(d) && !(d.prompts.length || (d.choices || []).length);
+}
+
+function revealAfterReply(d) {
+  const go = () => {
+    if (nothingToAsk(d)) {
+      $("brief").scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      return;
+    }
+    const last = $("thread").lastElementChild;
+    if (!last) return;
+    const over = last.getBoundingClientRect().bottom - $("composer").getBoundingClientRect().top + 12;
+    if (over > 0) window.scrollBy({ top: over, behavior: reduced ? "auto" : "smooth" });
+  };
+  // After the seven stages have lit, so the page does not move under them.
+  setTimeout(go, reduced ? 0 : STAGES.length * STAGGER + 120);
 }
 
 function appendDecision(li, d) {
@@ -572,6 +626,7 @@ async function answerChoice(id, value, row, button) {
     await refresh();
     state.thread.push(agentReplyFromDecision(state.plan));
     renderThread();
+    revealAfterReply(state.plan);
   } catch (err) {
     for (const b of row.querySelectorAll("button")) b.disabled = false;
     showError(err.message);
@@ -687,14 +742,19 @@ function planBody(stage) {
                pill(d.rule, "mint")];
   if (d.rule === "wait.refused") out.push(el("p", { cls: "refused-wait" }, document.createTextNode(`${t.refusedToWait} · `),
                                               el("span", { text: "wait.refused", dir: "ltr" })));
+  // Her words, not the planner's: the rule id above is the trace (its full
+  // rationale stays in the API and the CLI). The questions themselves are in
+  // the thread only; here, how many.
+  const why = [t.why[d.rule] ? t.why[d.rule](d) : ""];
+  if ((d.choices || []).some((c) => c.id === "sensitive_questions")) why.push(t.whyConsent);
+  if ((d.dates_for || []).length) why.push(t.whyDate);
   out.push(el("p", { cls: "rationale-label", text: t.rationaleLabel }),
-           el("p", { cls: "rationale", text: d.rationale, dir: "ltr", lang: "en" }));
-  if (d.prompts.length) out.push(el("ol", { cls: "questions" }, ...d.prompts.map((q) => el("li", { text: q, dir: "auto" }))));
+           el("p", { cls: "rationale", text: why.filter(Boolean).join(" ") }));
+  if (d.prompts.length) out.push(el("p", { cls: "note", text: t.askedInThread(d.prompts.length) }));
   if (d.held_prompts && d.held_prompts.length) {
-    out.push(el("p", { cls: "mono note", text: t.heldUntil(fmtDate(d.until)) }),
-             el("ol", { cls: "questions held" }, ...d.held_prompts.map((q) => el("li", { text: q, dir: "auto" }))));
+    out.push(el("p", { cls: "note", text: t.heldInThread(d.held_prompts.length, fmtDate(d.until)) }));
   }
-  for (const c of d.choices || []) out.push(el("p", { cls: "note" }, pill(c.id), document.createTextNode(` ${c.prompt}`)));
+  if ((d.choices || []).length) out.push(el("p", { cls: "note", text: t.choicesInThread(d.choices.length) }));
   if (d.offer_brief) out.push(el("p", { cls: "note", text: t.offersBrief }));
   return out;
 }
@@ -795,6 +855,7 @@ async function send(text) {
     clearContext();
     setLang(state.lang);
     renderStages(result);
+    revealAfterReply(plan ? plan.decision : null);
   } catch (err) {
     showError(err.status === 429 ? T().tooMany : err.message);
   } finally {
