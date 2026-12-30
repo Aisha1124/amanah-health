@@ -134,6 +134,14 @@ class ArabicChrome(unittest.TestCase):
         self.assertNotIn("الانتباذ", JS)
 
 
+class ThreadShowsEachQuestionOnce(unittest.TestCase):
+    def test_only_the_latest_decision_is_rendered(self):
+        self.assertIn("lastIndexOf(true)", JS)
+        self.assertIn("state.thread.filter((m, i) => !m.decision || i === last)", JS)
+        self.assertIn("list.replaceChildren(...liveThread().map(", JS)
+        self.assertNotIn("list.replaceChildren(...state.thread.map(", JS)
+
+
 class SampleRecord(unittest.TestCase):
     def test_label_only_when_the_record_is_the_sample(self):
         self.assertIn("Sample record — synthetic, for demonstration", JS)

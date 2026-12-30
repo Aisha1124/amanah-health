@@ -462,10 +462,19 @@ function agentReplyFromDecision(d) {
   return { who: "agent", decision: d };
 }
 
+// Only the latest decision is live. An earlier one is superseded: its
+// questions are either answered (her message carries the question it
+// answers) or asked again in the latest one. Showing both drew every
+// question two or three times, the old copies ghosted under the new.
+function liveThread() {
+  const last = state.thread.map((m) => Boolean(m.decision)).lastIndexOf(true);
+  return state.thread.filter((m, i) => !m.decision || i === last);
+}
+
 function renderThread() {
   const t = T();
   const list = $("thread");
-  list.replaceChildren(...state.thread.map((m) => {
+  list.replaceChildren(...liveThread().map((m) => {
     if (m.who === "her") {
       const li = el("li", { cls: "msg her" });
       if (m.context) li.append(el("p", { cls: "msg-context", dir: "auto" },
