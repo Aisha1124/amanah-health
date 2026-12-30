@@ -100,7 +100,9 @@ CANDIDATE = {"type": "object",
 
 
 @server.tool("append_narrative",
-             "Add her narrative. Urgent rules run first; clinician reports go to "
+             "Add her narrative. Urgent rules run first; if every sentence is a "
+             "refused request, nothing is extracted or stored and the refusals are "
+             "returned; clinician reports go to "
              "encounters (date not given); findings proposed by the rules and by "
              "the client (`candidates`) are ALL checked by _enforce and the "
              "verifier, and only those that pass are stored.",
@@ -120,7 +122,7 @@ def append_narrative(narrative: str, candidates: list | None = None,
                      on: str | None = None) -> dict:
     today = _day(on)
     narrative = safety.unwrap(narrative).strip()
-    refused, reports = [], []
+    refused, reports, passed = [], [], 0
     for m in extract._SENTENCE.finditer(narrative):
         sentence = m.group(0).strip()
         if not sentence:
@@ -131,8 +133,16 @@ def append_narrative(narrative: str, candidates: list | None = None,
                     "findings": [], "dropped": []}
         if not v.allowed:
             refused.append({"rule": v.rule, "sentence": sentence, "message": v.message})
-        elif v.report:
+            continue
+        passed += 1
+        if v.report:
             reports.append(v.report)
+    if refused and not passed:
+        # Every sentence was refused: the same stop as the web path
+        # (run_pipeline, halted "refused"). Nothing is extracted, and the
+        # client's candidates are not even looked at.
+        return {"stored": False, "halted": "refused", "refused": refused,
+                "findings": [], "dropped": [], "clinician_reports": []}
 
     proposed, _ = extract.propose(narrative, use_default_model=False)
     from_client = [dict(c) for c in candidates or []]

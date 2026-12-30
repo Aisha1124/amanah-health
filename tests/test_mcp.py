@@ -87,6 +87,27 @@ class RecordServer(unittest.TestCase):
         self.assertEqual([r["rule"] for r in result["refused"]], ["diagnosis.do_i_have.en"])
         self.assertNotIn("Do I have endometriosis", self.stored_quotes())
 
+    def test_a_refused_request_stops_the_call_with_its_reason(self):
+        # The client's candidate quotes the refused sentence verbatim and is
+        # on-item: before 20g, _enforce would have stored it.
+        result = self.append("Should I take more ibuprofen for my period pain?",
+                             candidates=[{"item": "dysmenorrhoea", "presence": "reported",
+                                          "quote": "my period pain"}])
+        self.assertFalse(result["stored"])
+        self.assertEqual(result["halted"], "refused")
+        self.assertEqual(result["findings"], [])
+        [refusal] = result["refused"]
+        self.assertTrue(refusal["rule"].startswith("treatment."), refusal["rule"])
+        self.assertTrue(refusal["message"])
+        self.assertEqual(self.stored_quotes(), [])
+
+    def test_a_refused_request_alongside_her_words_still_records_them(self):
+        # The same rule as the web path (20e): only an all-refused message halts.
+        result = self.append("Do I have endometriosis? My periods hurt every month.")
+        self.assertTrue(result["stored"])
+        self.assertEqual([r["rule"] for r in result["refused"]], ["diagnosis.do_i_have.en"])
+        self.assertEqual([f["item"] for f in result["findings"]], ["dysmenorrhoea"])
+
     # -- read-only and append-only ------------------------------------------
 
     def test_reads_are_read_only_and_nothing_can_update_or_delete(self):

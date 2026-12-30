@@ -252,8 +252,10 @@ already skipped refused sentences, but a model saw the whole message and
 could propose a finding out of a refused request; now nothing runs to
 propose it. A message with a refused sentence AND an allowed one ("Do I
 have endometriosis? My periods hurt every month.") still records what
-passed. The MCP `append_narrative` tool is a separate path and is not
-changed by this.
+passed. The MCP `append_narrative` tool follows the same rule: an
+all-refused narrative returns `halted: "refused"` with each refusal's rule
+and message, stores nothing, and never looks at the client's candidates,
+which could otherwise quote the refused sentence verbatim.
 
 ## The HTTP API (`api.py`)
 
