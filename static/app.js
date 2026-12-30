@@ -16,6 +16,7 @@ const STR = {
     brand: "Amanah", brandSub: "Health", topLabel: "NICE NG73 · append-only record",
     rulesOnly: "rules only — no model", sampleLabel: "Sample record — a woman already dismissed three times",
     ownLabel: "New record — only what you have typed here", newRecord: "Start a new record",
+    backSample: "Back to the sample",
     answering: "Answering:", clear: "clear", herWords: "In your own words",
     nextAppointment: "Next appointment", send: "Send to the agent",
     promise: "Your words are kept exactly as you write them. Nothing is added, nothing is diagnosed, and nothing is sent anywhere without you.",
@@ -111,6 +112,7 @@ const STR = {
     brand: "أمانة", brandSub: "صحة", topLabel: "NICE NG73 · سجلّ يُضاف إليه فقط",
     rulesOnly: "قواعد فقط — بدون نموذج", sampleLabel: "سجلّ نموذجي — امرأة صُرفت ثلاث مرات من قبل",
     ownLabel: "سجلّ جديد — فقط ما كتبتِه هنا", newRecord: "ابدئي سجلًّا جديدًا",
+    backSample: "العودة إلى السجلّ النموذجي",
     answering: "إجابةً عن:", clear: "إلغاء", herWords: "بكلماتكِ أنتِ",
     nextAppointment: "الموعد القادم", send: "أرسلي إلى الوكيل",
     promise: "تُحفظ كلماتكِ كما تكتبينها تمامًا. لا يُضاف شيء، ولا يُشخَّص شيء، ولا يُرسَل شيء إلى أي مكان دون علمكِ.",
@@ -311,7 +313,8 @@ function renderJourney(rec, plan) {
   const t = T();
   $("sample-label").hidden = !rec.sample;
   $("own-label").hidden = rec.sample || !rec.demo;
-  $("new-record").hidden = !rec.demo;   // only the demo can start a new record
+  $("new-record").hidden = !rec.demo;   // only the demo can switch records
+  $("back-sample").hidden = !rec.demo;
   const today = rec.today;
   const past = rec.encounters.filter((e) => e.date_given && e.date <= today && (e.raised || e.outcome));
   const undated = rec.encounters.filter((e) => !e.date_given);
@@ -886,17 +889,18 @@ function renderStages(result, animate = true) {
   }
 }
 
-// --- a new record -----------------------------------------------------------
-// The server starts an empty record for this browser (POST /record/new) and
-// deletes nothing. The page forgets the old conversation with it: from here
-// on, everything is her own words, and the brief builds from nothing.
+// --- switching records --------------------------------------------------------
+// The server points this browser at a new record and deletes nothing: an
+// empty one (POST /record/new), where everything is her own words and the
+// brief builds from nothing, or a fresh copy of the sample (POST
+// /record/sample). The page forgets the old conversation with it.
 
-async function newRecord() {
-  const button = $("new-record");
-  button.disabled = true;
+async function switchRecord(path) {
+  const buttons = [$("new-record"), $("back-sample")];
+  buttons.forEach((b) => { b.disabled = true; });
   showError("");
   try {
-    await api("POST", "/record/new", {});
+    await api("POST", path, {});
     clearStageTimers();
     Object.assign(state, { thread: [], result: null, prevResult: null, lastMessage: null,
                            langChosen: false });
@@ -910,7 +914,7 @@ async function newRecord() {
   } catch (err) {
     showError(err.status === 429 ? T().tooMany : err.message);
   } finally {
-    button.disabled = false;
+    buttons.forEach((b) => { b.disabled = false; });
   }
 }
 
@@ -990,7 +994,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("composer").addEventListener("submit", (e) => { e.preventDefault(); send($("narrative").value); });
   $("narrative").addEventListener("input", updateCounter);
   $("download").addEventListener("click", downloadBrief);
-  $("new-record").addEventListener("click", newRecord);
+  $("new-record").addEventListener("click", () => switchRecord("/record/new"));
+  $("back-sample").addEventListener("click", () => switchRecord("/record/sample"));
   $("context-clear").addEventListener("click", clearContext);
   for (const b of document.querySelectorAll(".lang-btn")) {
     b.addEventListener("click", () => setLang(b.dataset.lang, true));

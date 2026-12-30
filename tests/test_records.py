@@ -168,12 +168,66 @@ class AConfiguredRecordIsNeverSwitched(Server):
 
 
 class ThePage(unittest.TestCase):
-    def test_the_control(self):
+    def test_the_controls(self):
         self.assertIn('id="new-record"', HTML)
         self.assertIn('data-i18n="newRecord"', HTML)
         self.assertIn('newRecord: "Start a new record"', JS)
-        self.assertIn('api("POST", "/record/new", {})', JS)
+        self.assertIn('switchRecord("/record/new")', JS)
         self.assertIn('$("new-record").hidden = !rec.demo;', JS)
+        # "Back to the sample" sits next to it, and only in the demo too.
+        at = HTML.index('id="new-record"')
+        self.assertIn('id="back-sample"', HTML[at:at + 200])
+        self.assertIn('backSample: "Back to the sample"', JS)
+        self.assertIn('switchRecord("/record/sample")', JS)
+        self.assertIn('$("back-sample").hidden = !rec.demo;', JS)
+
+
+class BackToTheSample(Server):
+    def test_a_fresh_copy_of_the_sample(self):
+        her = Client(self.base)
+        her.call("POST", "/record/new", {})
+        her.call("POST", "/narrative", {"narrative": "My periods hurt every month."})
+        self.assertEqual(her.call("POST", "/record/sample", {}),
+                         {"started": True, "sample": True})
+        rec = her.call("GET", "/record")
+        self.assertTrue(rec["sample"])
+        self.assertEqual(rec["findings"], [])          # fresh: nothing she typed
+        self.assertEqual(len(rec["encounters"]), 4)    # three dismissals and the booked one
+
+    def test_deletes_nothing(self):
+        her = Client(self.base)
+        her.call("POST", "/record/new", {})
+        her.call("POST", "/narrative", {"narrative": "My periods hurt every month."})
+        own_path, _ = api._DEMO[her.cookie.split("=", 1)[1]]
+        with closing(sqlite3.connect(own_path)) as conn:
+            before = [conn.execute(f"SELECT * FROM {t}").fetchall() for t in store.TABLES]
+        her.call("POST", "/record/sample", {})
+        with closing(sqlite3.connect(own_path)) as conn:
+            after = [conn.execute(f"SELECT * FROM {t}").fetchall() for t in store.TABLES]
+        self.assertEqual(before, after)
+        self.assertTrue(any(before))
+
+    def test_another_visitor_is_untouched(self):
+        a, b = Client(self.base), Client(self.base)
+        a.call("POST", "/record/new", {})
+        a.call("POST", "/narrative", {"narrative": "My periods hurt every month."})
+        b.call("POST", "/record/sample", {})
+        rec = a.call("GET", "/record")
+        self.assertEqual((rec["sample"], len(rec["findings"])), (False, 1))
+
+    def test_takes_no_fields(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            Client(self.base).call("POST", "/record/sample", {"seed": "other"})
+        self.assertEqual(caught.exception.code, 422)
+
+
+class BackToTheSampleIsRefusedForAConfiguredRecord(Server):
+    demo = False
+
+    def test_refused(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            Client(self.base).call("POST", "/record/sample", {})
+        self.assertEqual(caught.exception.code, 409)
 
 
 if __name__ == "__main__":

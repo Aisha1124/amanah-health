@@ -303,9 +303,10 @@ pipeline itself is `run_pipeline.pipeline()`. Controls:
   forged token gets a fresh sample too, never anyone else's record. `POST
   /record/new` (rate-limited like `/narrative`) starts a new, empty record
   for that browser and deletes nothing: the old file is left exactly as it
-  was. Past 500 visitors the oldest tokens are forgotten, their files left
-  on disk. With `AMANAH_DB` set, there are no cookies and `POST
-  /record/new` is refused (409): a real record is never switched.
+  was. `POST /record/sample` ("Back to the sample") does the same with a
+  fresh copy of the sample. Past 500 visitors the oldest tokens are forgotten, their files left
+  on disk. With `AMANAH_DB` set, there are no cookies and both are
+  refused (409): a real record is never switched.
 - Every response: `nosniff`, `Referrer-Policy: no-referrer`,
   `X-Frame-Options: DENY`, CSP `default-src 'self'`; API responses are
   `no-store`. Static paths cannot escape `static/`.

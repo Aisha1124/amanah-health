@@ -19,6 +19,7 @@ so the page labels it. Set AMANAH_DB for a real record.
   GET  /probes      the six "Try to break it" probes, each with its expected rule
   POST /record/new  demo only: start a new, empty record for this visitor;
                     nothing is deleted (409 when a record is configured)
+  POST /record/sample  demo only: back to a fresh copy of the sample; likewise
   /                 the static frontend (static/), same origin, one deploy
 
 Configuration, from the environment only (no .env file is read here):
@@ -367,7 +368,7 @@ def make_handler(origins: list[str], limiter: RateLimiter):
                 return self._error(413, f"request body over {MAX_BODY_BYTES} bytes",
                                    extra={"Connection": "close"})
             raw = self.rfile.read(int(size))  # at most 64 KB, read even if refused
-            if path in ("/narrative", "/record/new"):
+            if path in ("/narrative", "/record/new", "/record/sample"):
                 wait = limiter.retry_after(self.client_address[0])
                 if wait:
                     log.warning("rate_limited path=%s retry_after=%d", path, wait)
@@ -536,23 +537,35 @@ def _is_sample() -> bool:
     return current[1] if current else SAMPLE[0]
 
 
-def post_record_new(body: dict) -> dict:
-    """Start a new, empty record for this visitor. Deletes nothing."""
+def _switch_record(body: dict, sample: bool) -> dict:
+    """Point this visitor's cookie at a new record: empty, or a fresh copy
+    of the sample. Deletes nothing: the record it leaves is left as it is."""
     problems: list = []
     _only(body, set(), problems)
     if problems:
         raise Invalid(problems)
     if not demo_mode():
         raise Conflict("a configured record is being served (AMANAH_DB); "
-                       "a new record can only be started in the demo")
-    token = _new_demo_record(sample=False)
+                       "records can only be switched in the demo")
+    token = _new_demo_record(sample=sample)
     _ISSUED.set(token)
     _CURRENT.set(_DEMO[token])
-    log.info("new empty demo record started")
-    return {"started": True, "sample": False}
+    log.info("demo record started sample=%s", sample)
+    return {"started": True, "sample": sample}
+
+
+def post_record_new(body: dict) -> dict:
+    """Start a new, empty record for this visitor."""
+    return _switch_record(body, sample=False)
+
+
+def post_record_sample(body: dict) -> dict:
+    """Back to the sample: a fresh copy of it, for this visitor."""
+    return _switch_record(body, sample=True)
 
 
 ROUTES[("POST", "/record/new")] = post_record_new
+ROUTES[("POST", "/record/sample")] = post_record_sample
 
 
 def main(argv: list[str] | None = None) -> None:
