@@ -1,0 +1,34 @@
+Amanah Health: held-out evaluation, rules only, at commit 46
+Recorded 2026-12-30, at commit d52b61c (master, part 46). heldout.py unchanged since 14a.
+The run at 35 (commit b6c7119, all three columns) is in heldout_results_35.txt;
+the first run, at 14a, is in heldout_results.txt. Both are kept.
+
+Why the number changed since 35: "trying for a year" is no longer read as a
+symptom duration (46), so case H5's invented finding (symptom_duration
+reported) is gone. Invented findings, rules only: 7 at 35, 6 at 46. Recall
+unchanged: 9/15 (60.0%). Integrity failures unchanged: 0.
+
+This is the rules-only regression harness, run with no key; nothing was
+tuned against it. The model columns (llm, llm + rules) were not re-run at
+46: their last measurement is the one at 35.
+Output below is the terminal output of the command, copied exactly.
+
+################################################################################
+$ python run_eval.py          (no key: rules only)
+################################################################################
+== rules only: 10 held-out cases ==
+  INVENTED FINDINGS:   6
+  recall:              9/15 (60.0%)
+  integrity failures:  0
+    invented  [H2] deep_dyspareunia reported
+    invented  [H2] dysmenorrhoea denied
+    invented  [H5] deep_dyspareunia denied
+    invented  [H6] movement_posture_pain reported
+    invented  [H7] analgesia_response reported
+    invented  [H10] orgasm_pain reported
+    missed    [H1] dysmenorrhoea reported
+    missed    [H2] chronic_pelvic_pain reported
+    missed    [H2] deep_dyspareunia denied
+    missed    [H5] deep_dyspareunia reported
+    missed    [H5] infertility reported
+    missed    [H10] orgasm_pain denied

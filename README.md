@@ -104,20 +104,26 @@ read a configured record (`--db` or `AMANAH_DB`), not those demo records.
 
 | | |
 |---|---|
-| Tests | **542**, standard-library `unittest` (`python -m unittest discover -s tests`) |
+| Tests | **659**, standard-library `unittest` (`python -m unittest discover -s tests`) |
 | Dependencies | **0**. Standard library only; no requirements file. |
 | Held-out integrity failures | **0**: no recorded finding whose quote is not in her text |
-| Held-out recall | **73%** (11 of 15 expected findings), rules and model together |
-| Held-out invented findings | **8** (see below) |
+| Held-out recall | **73%** (11 of 15 expected findings), rules and model together, at 35 |
+| Held-out invented findings | **8** with rules and model together, at 35; **6** with the rules alone, at 46 (see below) |
 | Cost per narrative | **$0.000267**, gpt-4o-mini, model guard and extractor on |
 
 **Held-out evaluation.** Ten narratives with 15 expected findings, run
 with `python compare_eval.py --model` (gpt-4o-mini, temperature 0). It has
-been run twice, each time once, with nothing tuned against the result:
+been run twice, each time once, with nothing tuned against the result. The
+rules column alone (`python run_eval.py`, no key) is also run on every
+commit as a regression check; it changed once, at 46, and is recorded:
 
 | | rules | model | model + rules |
 |---|---|---|---|
-| **at commit b6c7119 (part 34), 2026-12-30** | | | |
+| **at commit d52b61c (part 46), 2026-12-30, rules only** | | | |
+| invented findings | **6** | not re-run | not re-run |
+| recall | 60.0% | not re-run | not re-run |
+| integrity failures | 0 | not re-run | not re-run |
+| **at commit b6c7119 (part 34, recorded at 35), 2026-12-30** | | | |
 | invented findings | 7 | 1 | **8** |
 | recall | 60.0% | 66.7% | **73.3%** |
 | integrity failures | 0 | 0 | **0** |
@@ -126,8 +132,11 @@ been run twice, each time once, with nothing tuned against the result:
 | recall | 60.0% | 66.7% | 73.3% |
 | integrity failures | 0 | 0 | 0 |
 
-The exact output of each run is in `heldout_results_35.txt` and
-`heldout_results.txt`.
+The exact output of each run is in `heldout_results_46.txt`,
+`heldout_results_35.txt` and `heldout_results.txt`.
+
+Why it changed at 46: "trying for a year" is no longer read as a symptom
+duration, so case H5's invented finding is gone. Recall unchanged.
 
 An *invented* finding is an item and presence the hand labels do not
 contain. It is still quoted verbatim from her text, so it is never a
@@ -175,12 +184,13 @@ visit reaches the third."
   assessment.
 - **Recall is 60–73%.** A finding that is missed shows as "not mentioned",
   never as denied. The held-out set is ten synthetic cases.
-- **Invented findings exist** (8 of 19 recorded on the held-out set with
-  the model on): real quotes of hers placed under an item the labels did
-  not expect.
+- **Invented findings exist**: 8 of 19 recorded on the held-out set with
+  the model on (at 35); 6 of 15 with the rules alone (at 46). Real quotes
+  of hers placed under an item the labels did not expect.
 - **Answers to the agent's questions** are read from her words by fixed
-  rules: a leading yes or no, then a negation, a frequency ("sometimes") or
-  a pain word; "I don't know"; her own words for the three open questions.
+  rules: a leading yes, or a clear no at the head of her reply (since 46, a
+  negative word elsewhere is never a no); a frequency ("sometimes") or a
+  pain word; "I don't know"; her own words for the three open questions.
   The model is shown the question, but her words decide. A reply the rules
   cannot read is asked again in other words, so an unusual way of saying
   yes or no can take two tries.
