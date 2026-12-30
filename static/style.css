@@ -49,7 +49,10 @@ button { font: inherit; cursor: pointer; }
   background: rgba(7, 15, 13, .72); backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--edge);
 }
-.brand { display: flex; align-items: baseline; gap: .55rem; }
+.brand { display: flex; flex-direction: column; gap: 3px; }
+.brand-line { display: flex; align-items: baseline; gap: .55rem; }
+/* What it is for, under the wordmark: small and quiet. */
+.brand-condition { font: 400 11px/1 var(--sans); color: var(--dim); letter-spacing: .04em; }
 .brand-name { font: 400 23px/1 var(--serif); color: var(--cream); }
 .brand-sub { font: 400 12px/1 var(--sans); letter-spacing: .32em; text-transform: uppercase;
              color: var(--mint); }

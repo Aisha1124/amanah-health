@@ -167,8 +167,16 @@ class TheAgentSpeaks(unittest.TestCase):
 
     def test_the_context_line_is_quiet(self):
         self.assertIn('data-i18n="contextNote"', HTML)
-        self.assertIn("Most women see three or more doctors over about seven years. "
-                      "Nothing she said at the first visit reaches the third.", JS)
+        self.assertIn("Most women with endometriosis see three or more doctors over about "
+                      "seven years. Nothing she said at the first visit reaches the third.", JS)
+
+    def test_the_condition_is_named_above_the_fold(self):
+        brand = HTML[HTML.index('<div class="brand">'):HTML.index("</header>")]
+        self.assertIn('data-i18n="brandCondition"', brand)
+        self.assertIn('brandCondition: "endometriosis"', JS)
+        self.assertIn('brandCondition: "بطانة الرحم المهاجرة"', JS)
+        quiet = re.search(r"\.brand-condition \{[^}]*\}", CSS).group(0)
+        self.assertIn("11px", quiet)
         note = re.search(r"\.context-note \{[^}]*\}", CSS).group(0)
         self.assertIn("font-size: 11.5px", note)
         label = re.search(r"\.sample-label \{[^}]*\}", CSS).group(0)
