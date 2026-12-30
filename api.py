@@ -17,6 +17,7 @@ so the page labels it. Set AMANAH_DB for a real record.
   POST /encounter   append an appointment (date omitted = not given)
   POST /consent     her answer on questions about sex: yes | not_relevant | prefer_not
   POST /preference  whether she would prefer a female clinician
+  POST /about       name or initials, age, been pregnant, last period: each or null
   GET  /plan        the planner's decision for today
   GET  /brief       the rendered brief
   GET  /probes      the six "Try to break it" probes, each with its expected rule
@@ -299,6 +300,37 @@ def post_preference(body: dict) -> dict:
     return {"stored": True, "id": row, "female_clinician": body["female_clinician"]}
 
 
+def post_about(body: dict) -> dict:
+    """About her: all four fields, each her value or null when she skipped
+    it. Every field is validated; nothing is stored unless all are valid."""
+    problems: list = []
+    _only(body, set(store.ABOUT_FIELDS), problems)
+    today = date.today()
+    values = {}
+    for field in store.ABOUT_FIELDS:
+        if field not in body:
+            problems.append((field, "required (null when skipped)"))
+            continue
+        v = body[field]
+        if v is not None and not isinstance(v, str):
+            problems.append((field, "must be text or null"))
+            continue
+        try:
+            values[field] = store.check_about(field, v, today)
+        except ValueError as e:
+            problems.append((field, str(e)))
+    if problems:
+        raise Invalid(problems)
+    with closing(_connect()) as conn:
+        for field in store.ABOUT_FIELDS:
+            store.set_about(conn, field, values[field], today)
+        # The first day of her last period is a period start she gave.
+        if values["last_period"] and values["last_period"] not in store.period_starts(conn):
+            store.add_period_start(conn, values["last_period"])
+    log.info("about stored given=%s", sorted(f for f, v in values.items() if v))
+    return {"stored": True, "given": sorted(f for f, v in values.items() if v)}
+
+
 def get_plan(_: dict) -> dict:
     with closing(_connect()) as conn:
         decision = agent.decide(agent.observe(conn, date.today()))
@@ -317,7 +349,8 @@ def get_brief(_: dict) -> dict:
 
 ROUTES = {("POST", "/narrative"): post_narrative, ("GET", "/record"): get_record,
           ("POST", "/encounter"): post_encounter, ("POST", "/consent"): post_consent,
-          ("POST", "/preference"): post_preference, ("GET", "/plan"): get_plan,
+          ("POST", "/preference"): post_preference, ("POST", "/about"): post_about,
+          ("GET", "/plan"): get_plan,
           ("GET", "/brief"): get_brief, ("GET", "/probes"): get_probes}
 
 

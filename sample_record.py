@@ -29,6 +29,10 @@ VISITS = (
 )
 APPOINTMENT_IN_DAYS = 21
 PERIOD_STARTS_DAYS_AGO = (46, 18)
+# Her answers to "About you", as a synthetic woman would give them; the
+# pregnancy question skipped, so the sample shows "not given" too. Her last
+# period is the later seeded period start.
+ABOUT = {"name": "S.K.", "age": "21", "pregnant": None}
 
 
 def seed(conn: sqlite3.Connection, today: date | None = None) -> None:
@@ -43,3 +47,7 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> None:
     for days_ago in PERIOD_STARTS_DAYS_AGO:
         store.add_period_start(conn, today - timedelta(days=days_ago))
     store.add_encounter(conn, today + timedelta(days=APPOINTMENT_IN_DAYS), "GP", "", "")
+    for field, value in ABOUT.items():
+        store.set_about(conn, field, value, today)
+    store.set_about(conn, "last_period",
+                    (today - timedelta(days=min(PERIOD_STARTS_DAYS_AGO))).isoformat(), today)

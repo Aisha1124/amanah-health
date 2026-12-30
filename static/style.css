@@ -503,3 +503,17 @@ button.ask:hover { border-color: rgba(79, 224, 181, .5); box-shadow: 0 0 0 1px r
             border-top: 0.5pt solid #000; padding-top: 2pt; }
   .p-foot p { margin: 0; }
 }
+
+/* --- 39: about you, and the summary line --- */
+.about-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px;
+              margin-top: 10px; }
+.about-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--dim); }
+.about-field input, .about-field select { padding: 7px 9px; border-radius: 8px; color: var(--cream);
+              background: var(--deep); border: 1px solid var(--edge2); font: inherit; font-size: 14px; }
+.about-form .choice-options { grid-column: 1 / -1; }
+.choice-btn.quiet { opacity: .75; }
+.brief-summary { margin: 14px 0 4px; font: 400 19px/1.4 var(--serif); }
+.brief-about { margin: 0 0 6px; font-size: 13px; color: var(--dim); }
+@media print {
+  .p-summary { margin: 0 0 3pt; font-weight: 700; font-size: 11pt; }
+}

@@ -11,7 +11,7 @@ from typing import Any
 import agent
 import store
 from brief import (NG73_HEADING, NG73_SOURCE, NG73_SOURCE_AR, grouped, ng73_count,
-                   ng73_not_asked, ng73_unknown, overall)
+                   ng73_not_asked, ng73_unknown, overall, summary_facts)
 from schema import NICE, NICE_FAMILY, SUPPLEMENTARY, TrackedItem
 
 
@@ -86,7 +86,17 @@ def record(conn: sqlite3.Connection, today: date | None = None,
     reported, denied, silent = ng73_count(rec)
     not_asked = ng73_not_asked(rec)
     unknown = ng73_unknown(rec)
+    about = store.about(conn)
     return {
+        # About her, as she gave it ("given"), skipped ("skipped": shown as
+        # "not given"), or not yet asked ("unasked"). The page asks once,
+        # before the first question, while every field is unasked
+        # (rule about.not_yet_asked).
+        "about": about,
+        "about_asked": any(a["status"] != "unasked" for a in about.values()),
+        # The brief's opening line, as values: the page and the text brief
+        # word it from the same facts.
+        "summary": summary_facts(rec, about, store.encounters(conn, today)),
         "sample": sample,
         "today": today.isoformat(),
         "findings": [finding(f) for f in rec.substantiated()],

@@ -149,6 +149,27 @@ const STR = {
     historyCols: ["Date", "Clinician", "What she raised", "What she was told", "Examined", "Imaged", "Referred"],
     yn: { yes: "yes", no: "no", unknown: "not recorded" },
     printFooter: "A record of what she said. Not a diagnosis or an assessment.",
+    // 39: about her, and the summary line
+    printNoName: "name not given",
+    aboutAsk: "Before my questions, a little about you. All of it is optional.",
+    aboutHint: "Leave any of these blank to skip it. It will show as “not given”, never guessed.",
+    aboutFields: { name: "Name or initials", age: "Age", pregnant: "Have you ever been pregnant?",
+                   last_period: "First day of your last period" },
+    aboutSkipOption: "Skip", aboutSave: "Save", aboutSkipAll: "Skip all of these",
+    ackAbout: "Thank you. It will be at the top of your brief.",
+    ackAboutSkipped: "That's fine. They will show as not given.",
+    aboutStatus: { skipped: "not given", unasked: "not asked" },
+    // In the brief, as in the text brief (brief.about_section).
+    aboutBrief: { name: "name or initials", age: "age", pregnant: "has been pregnant",
+                  last_period: "first day of last period" },
+    aboutLine: (pairs) => `About her: ${pairs.map(([k, v]) => `${k}: ${v}`).join("; ")}.`,
+    summaryLine: (s) => [
+      s.age ? `${s.age}.` : "Age not given.",
+      s.duration ? `Symptoms: “${s.duration}”.` : "Duration not given.",
+      `${s.reported} of ${s.of} NICE NG73 1.3.1 items reported.`,
+      !s.consultations ? "No prior consultations recorded."
+        : `${s.consultations} prior consultation${s.consultations === 1 ? "" : "s"}, ${s.examined ? `examined at ${s.examined}` : "no examination recorded"}.`,
+    ].join(" "),
   },
   ar: {
     brand: "أمانة", brandSub: "صحة", topLabel: "NICE NG73 · سجلّ يُضاف إليه فقط",
@@ -278,6 +299,25 @@ const STR = {
     historyCols: ["التاريخ", "الطبيب", "ما أثارته", "ما قيل لها", "فُحصت", "صُوِّرت", "أُحيلت"],
     yn: { yes: "نعم", no: "لا", unknown: "غير مسجّل" },
     printFooter: "سجلّ لما قالته. ليس تشخيصًا ولا تقييمًا.",
+    printNoName: "الاسم غير مذكور",
+    aboutAsk: "قبل أسئلتي، قليل عنكِ. كل ذلك اختياري.",
+    aboutHint: "اتركي أيًّا منها فارغًا لتتخطّيه. سيظهر «غير مذكور»، ولن يُخمَّن أبدًا.",
+    aboutFields: { name: "الاسم أو الأحرف الأولى", age: "العمر", pregnant: "هل سبق أن حملتِ؟",
+                   last_period: "أول يوم من آخر دورة" },
+    aboutSkipOption: "تخطٍّ", aboutSave: "حفظ", aboutSkipAll: "تخطّي كل ذلك",
+    ackAbout: "شكرًا لكِ. سيكون ذلك في أعلى ملخّصكِ.",
+    ackAboutSkipped: "لا بأس. ستظهر على أنها غير مذكورة.",
+    aboutStatus: { skipped: "غير مذكور", unasked: "لم يُسأل" },
+    aboutBrief: { name: "الاسم أو الأحرف الأولى", age: "العمر", pregnant: "سبق لها الحمل",
+                  last_period: "أول يوم من آخر دورة" },
+    aboutLine: (pairs) => `عنها: ${pairs.map(([k, v]) => `${k}: ${v}`).join("؛ ")}.`,
+    summaryLine: (s) => [
+      s.age ? `العمر ${s.age}.` : "العمر غير مذكور.",
+      s.duration ? `الأعراض: «${s.duration}».` : "المدة غير مذكورة.",
+      `${s.reported} من ${s.of} من معايير NICE NG73 1.3.1 مُبلَّغ عنها.`,
+      !s.consultations ? "لا استشارات سابقة مسجّلة."
+        : `${s.consultations === 1 ? "استشارة سابقة واحدة" : s.consultations === 2 ? "استشارتان سابقتان" : `${s.consultations} استشارات سابقة`}، ${s.examined ? `فُحصت في ${s.examined}` : "لم يُسجَّل أي فحص"}.`,
+    ].join(" "),
     labels: {
       chronic_pelvic_pain: "ألم حوضي مزمن",
       dysmenorrhoea: "ألم مرتبط بالدورة يؤثر في الأنشطة اليومية وجودة الحياة",
@@ -537,14 +577,29 @@ function changeLine(rec) {
   return el("p", { cls: `brief-change ${c.none ? "none" : ""}`.trim(), text: c.text });
 }
 
+// Each answer as she gave it; "not given" when she skipped it.
+function aboutLine(about) {
+  const t = T();
+  const value = (field) => {
+    const a = about[field];
+    if (a.status !== "given") return t.aboutStatus[a.status];
+    if (field === "pregnant") return t.yn[a.value];
+    if (field === "last_period") return fmtDate(a.value);
+    return a.value;
+  };
+  return t.aboutLine(["name", "age", "pregnant", "last_period"].map((f) => [t.aboutBrief[f], value(f)]));
+}
+
 function renderBrief(rec) {
   const t = T();
   // Three columns: the six 1.3.1 items; 1.3.2 and supplementary; the counts,
   // her preference, her appointments and the source.
   const cols = [el("div", { cls: "brief-col" }), el("div", { cls: "brief-col" }),
                 el("div", { cls: "brief-col" })];
-  $("brief-body").replaceChildren(...[changeLine(rec), el("div", { cls: "brief-cols" }, ...cols)]
-    .filter(Boolean));
+  // It opens with the summary line, then what she told us about herself.
+  $("brief-body").replaceChildren(...[el("p", { cls: "brief-summary", dir: "auto", text: t.summaryLine(rec.summary) }),
+    el("p", { cls: "brief-about", dir: "auto", text: aboutLine(rec.about) }),
+    changeLine(rec), el("div", { cls: "brief-cols" }, ...cols)].filter(Boolean));
   // The grouping is the server's (brief.grouped), the same as the text brief:
   // near-duplicate quotes collapsed with how often she said them, the
   // question beside an answer, and one line for what has no answer yet.
@@ -615,10 +670,15 @@ function renderPrint(rec) {
   out.dir = state.lang === "ar" ? "rtl" : "ltr";
   out.lang = state.lang;
   const named = (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
+  // The header: her name or initials as she gave them, the date, and the
+  // same summary line the brief opens with.
+  const name = rec.about.name.status === "given" ? rec.about.name.value : t.printNoName;
   const head = el("header", { cls: "p-head" },
-    el("h1", { text: t.printTitle }),
+    el("h1", { dir: "auto", text: `${t.printTitle}: ${name}` }),
     el("p", { cls: "p-meta", text: [t.printPrepared(fmtDate(rec.today)),
-      rec.next_appointment ? t.printNext(fmtDate(rec.next_appointment)) : t.printNoNext].join(" · ") }));
+      rec.next_appointment ? t.printNext(fmtDate(rec.next_appointment)) : t.printNoNext].join(" · ") }),
+    el("p", { cls: "p-summary", dir: "auto", text: t.summaryLine(rec.summary) }),
+    el("p", { cls: "p-quiet", dir: "auto", text: aboutLine(rec.about) }));
   const body = [head];
   for (const view of rec.brief) {
     const sec = el("section", { cls: "p-group" }, el("h2", { text: t.group[view.group] }));
@@ -694,6 +754,62 @@ function agentReplyFromDecision(d, after = null) {
 
 // The agent's reply goes into the thread, and its question becomes what the
 // box answers. Without a question, the box takes her own words.
+// The first ask: "About you", once, while none of it has been asked
+// (record.about_asked, rule about.not_yet_asked). Then the planner's questions.
+function aboutOrAsk() {
+  if (state.record && !state.record.about_asked) {
+    state.thread.push({ who: "agent", about: true });
+    clearContext();
+  } else {
+    agentSays(state.plan);
+  }
+}
+
+// Four optional answers. A blank one is skipped, and shows as "not given".
+function aboutForm() {
+  const t = T();
+  const form = el("form", { cls: "about-form", attrs: { novalidate: "" } });
+  const field = (id, labelText, input) => el("label", { cls: "about-field" },
+    el("span", { cls: "about-label", text: labelText }), input);
+  const name = el("input", { attrs: { type: "text", maxlength: "60", autocomplete: "off", "data-field": "name" } });
+  name.dir = "auto";
+  const age = el("input", { attrs: { type: "number", min: "8", max: "100", step: "1", inputmode: "numeric", "data-field": "age" } });
+  const pregnant = el("select", { attrs: { "data-field": "pregnant" } },
+    el("option", { text: t.aboutSkipOption, attrs: { value: "" } }),
+    el("option", { text: t.yn.yes, attrs: { value: "yes" } }),
+    el("option", { text: t.yn.no, attrs: { value: "no" } }));
+  const last = el("input", { attrs: { type: "date", "data-field": "last_period", max: state.record.today } });
+  const save = el("button", { cls: "choice-btn", text: t.aboutSave, attrs: { type: "submit" } });
+  const skip = el("button", { cls: "choice-btn quiet", text: t.aboutSkipAll, attrs: { type: "button" } });
+  form.append(field("name", t.aboutFields.name, name), field("age", t.aboutFields.age, age),
+    field("pregnant", t.aboutFields.pregnant, pregnant), field("last_period", t.aboutFields.last_period, last),
+    el("div", { cls: "choice-options" }, save, skip));
+  const send = async (skipAll) => {
+    const body = {};
+    for (const input of [name, age, pregnant, last]) {
+      body[input.dataset.field] = skipAll || !input.value.trim() ? null : input.value.trim();
+    }
+    for (const b of [save, skip]) b.disabled = true;
+    showError("");
+    try {
+      await api("POST", "/about", body);
+      state.lastMessage = null;
+      const given = Object.values(body).some((v) => v !== null);
+      state.thread.push({ who: "agent", ack: given ? "ackAbout" : "ackAboutSkipped" });
+      await refresh();
+      agentSays(state.plan);
+      renderThread();
+      revealAfterReply(state.plan);
+    } catch (err) {
+      for (const b of [save, skip]) b.disabled = false;
+      showError(err.message);
+    }
+  };
+  form.addEventListener("submit", (e) => { e.preventDefault(); send(false); });
+  skip.addEventListener("click", () => send(true));
+  return form;
+}
+
 function agentSays(d, after = null) {
   state.thread.push(agentReplyFromDecision(d, after));
   askFrom(d);
@@ -725,6 +841,14 @@ function renderThread() {
       // First person, before anything else: what Amanah does, whose record this is.
       return el("li", { cls: "msg agent intro" },
         el("p", { text: t.intro(Boolean(state.record && state.record.sample)) }));
+    }
+    if (m.about) {
+      // Answered only while it is the newest message; after that it stays as said.
+      const li = el("li", { cls: "msg agent about" }, el("p", { cls: "agent-question", text: t.aboutAsk }));
+      if (i === state.thread.length - 1 && !state.questionsEnded) {
+        li.append(el("p", { cls: "hint", text: t.aboutHint }), aboutForm());
+      }
+      return li;
     }
     if (m.who === "her") {
       const li = el("li", { cls: "msg her" });
@@ -1167,7 +1291,7 @@ async function switchRecord(path) {
     $("urgent-band").hidden = true;
     await refresh();
     state.thread.push({ who: "agent", intro: true });
-    agentSays(state.plan);
+    aboutOrAsk();
     setLang(state.lang);
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   } catch (err) {
@@ -1329,7 +1453,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // A record she has written to already carries her language.
     if (state.record.findings.length) state.lang = state.plan.language || "en";
     state.thread.push({ who: "agent", intro: true });
-    agentSays(state.plan);
+    aboutOrAsk();
     setLang(state.lang);
   } catch (err) { showError(err.message); }
 });

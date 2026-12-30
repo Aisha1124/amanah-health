@@ -20,7 +20,7 @@ from schema import (SENSITIVE_ITEMS, ClinicalBrief, CycleRelation, Finding, Pres
                     TrackedItem)
 
 DEFAULT_DB = "amanah.db"
-TABLES = ("entries", "encounters", "cycles", "preferences", "consents")
+TABLES = ("entries", "encounters", "cycles", "preferences", "consents", "about")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS entries (
@@ -61,6 +61,13 @@ CREATE TABLE IF NOT EXISTS consents (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     topic       TEXT NOT NULL,
     choice      TEXT NOT NULL,
+    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS about (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    field       TEXT NOT NULL,
+    value       TEXT NOT NULL,     -- as she gave it; '' when she skipped it
+    given       INTEGER NOT NULL,  -- 1 she gave it, 0 she skipped it
     recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 """
@@ -373,6 +380,67 @@ def consent(conn: sqlite3.Connection, topic: str) -> str | None:
     row = conn.execute("SELECT choice FROM consents WHERE topic = ? "
                        "ORDER BY id DESC LIMIT 1", (topic,)).fetchone()
     return None if row is None else row[0]
+
+
+# --- about her: optional, each one skippable -----------------------------------
+# Her name or initials, her age, whether she has been pregnant, and the first
+# day of her last period. Each is what she typed, or "skipped": never guessed,
+# never derived from anything else in the record.
+
+ABOUT_FIELDS = ("name", "age", "pregnant", "last_period")
+PREGNANT_CHOICES = ("yes", "no")
+NAME_MAX = 60
+AGE_RANGE = (8, 100)
+
+
+def check_about(field: str, value: str | None, today: date | None = None) -> str | None:
+    """Her value, as stored; None when skipped. ValueError if it is not a
+    value of that kind. Nothing is corrected or completed: "21" is 21, and
+    "about 21" is refused, not rounded."""
+    if field not in ABOUT_FIELDS:
+        raise ValueError(f"unknown field {field!r}")
+    if value is None or not str(value).strip():
+        return None
+    value = str(value).strip()
+    if field == "name":
+        if len(value) > NAME_MAX:
+            raise ValueError(f"at most {NAME_MAX} characters")
+    elif field == "age":
+        if not value.isdigit() or not AGE_RANGE[0] <= int(value) <= AGE_RANGE[1]:
+            raise ValueError(f"a whole number from {AGE_RANGE[0]} to {AGE_RANGE[1]}")
+        value = str(int(value))
+    elif field == "pregnant":
+        if value not in PREGNANT_CHOICES:
+            raise ValueError(f"one of {list(PREGNANT_CHOICES)}")
+    elif field == "last_period":
+        try:
+            on = date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("a date, YYYY-MM-DD") from None
+        if on > (today or date.today()):
+            raise ValueError("not after today")
+        value = on.isoformat()
+    return value
+
+
+def set_about(conn: sqlite3.Connection, field: str, value: str | None,
+              today: date | None = None) -> int:
+    """Record one answer, or that she skipped it. Appended; the latest stands."""
+    value = check_about(field, value, today)
+    with conn:
+        cur = conn.execute("INSERT INTO about (field, value, given) VALUES (?, ?, ?)",
+                           (field, value or "", int(value is not None)))
+    return cur.lastrowid
+
+
+def about(conn: sqlite3.Connection) -> dict[str, dict]:
+    """Each field: {"value": str | None, "status": "given" | "skipped" | "unasked"}."""
+    out = {f: {"value": None, "status": "unasked"} for f in ABOUT_FIELDS}
+    for r in conn.execute("SELECT field, value, given FROM about ORDER BY id"):
+        if r["field"] in out:
+            out[r["field"]] = ({"value": r["value"], "status": "given"} if r["given"]
+                               else {"value": None, "status": "skipped"})
+    return out
 
 
 def requests_female_clinician(conn: sqlite3.Connection) -> bool | None:

@@ -251,6 +251,69 @@ def count_section(brief: ClinicalBrief) -> Section:
     ))
 
 
+# --- the summary line and "about her" ------------------------------------------
+# One line the brief opens with, built only from what is in the record: her
+# age as she gave it, her own words for how long, a count of NICE items she
+# reported, a count of her dated appointments and whether any recorded an
+# examination. Nothing is computed from two answers ("since I was 14" and 21
+# is not turned into "seven years"), and nothing is named that she did not
+# name: a missing value says "not given".
+
+NICE_ITEMS = tuple(i for i in TrackedItem if i.source == NICE)
+
+
+def summary_facts(brief: ClinicalBrief, about: dict, encounters: Iterable) -> dict:
+    """The values the summary line is made of, each traceable to the record."""
+    durations = [f for f in brief.substantiated() if f.item is TrackedItem.SYMPTOM_DURATION
+                 and f.presence is Presence.REPORTED]
+    dated = [e for e in encounters if e.date]   # undated ones cannot be "prior"
+    return {"age": about["age"]["value"],
+            "duration": durations[-1].source_quote if durations else None,
+            "reported": ng73_count(brief)[0], "of": len(NICE_ITEMS),
+            "consultations": len(dated),
+            "examined": sum(1 for e in dated if e.examined is True)}
+
+
+def summary_section(facts: dict) -> Section:
+    """e.g. 21. Symptoms: “since I was 14”. 4 of 6 NICE NG73 1.3.1 items
+    reported. 3 prior consultations, no examination recorded."""
+    line: list[Segment] = [_system(f"{facts['age']}. " if facts["age"] else "Age not given. ")]
+    if facts["duration"]:
+        line += [_system("Symptoms: "), Segment(facts["duration"], Voice.HER), _system(". ")]
+    else:
+        line.append(_system("Duration not given. "))
+    line.append(_system(f"{facts['reported']} of {facts['of']} {NICE} items reported. "))
+    n, k = facts["consultations"], facts["examined"]
+    if not n:
+        line.append(_system("No prior consultations recorded."))
+    else:
+        seen = f"{n} prior consultation{'s' if n != 1 else ''}"
+        line.append(_system(f"{seen}, examined at {k}." if k
+                            else f"{seen}, no examination recorded."))
+    return Section("summary", (tuple(line),))
+
+
+_ABOUT_LABEL = {"name": "name or initials", "age": "age",
+                "pregnant": "has been pregnant", "last_period": "first day of last period"}
+_ABOUT_STATUS = {"skipped": "not given", "unasked": "not asked"}
+
+
+def about_section(about: dict) -> Section:
+    """Each answer as she gave it, or "not given" when she skipped it."""
+    line: list[Segment] = [_system("About her: ")]
+    for n, (field, label) in enumerate(_ABOUT_LABEL.items()):
+        a = about[field]
+        line.append(_system(("; " if n else "") + f"{label}: "))
+        if a["status"] != "given":
+            line.append(_system(_ABOUT_STATUS[a["status"]]))
+        elif field == "name":
+            line.append(Segment(a["value"], Voice.HER))   # her words, quoted
+        else:
+            line.append(_system(a["value"]))
+    line.append(_system("."))
+    return Section("about", (tuple(line),))
+
+
 def preference_section(female_clinician: bool | None) -> Section | None:
     """Her stated preference, if she gave one. None means she was not asked."""
     if female_clinician is None:

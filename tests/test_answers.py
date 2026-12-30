@@ -315,7 +315,7 @@ class WhatThisMessageChanged(unittest.TestCase):
         js = (pathlib.Path(__file__).resolve().parent.parent / "static" / "app.js"
               ).read_text(encoding="utf-8")
         self.assertIn('changeNone: "This message changed nothing in your record."', js)
-        self.assertIn("replaceChildren(...[changeLine(rec), el(\"div\", { cls: \"brief-cols\" }", js)
+        self.assertIn("changeLine(rec), el(\"div\", { cls: \"brief-cols\" }", js)   # after the summary (39)
 
 
 class TheSampleRebuildsItselfOnBoot(unittest.TestCase):

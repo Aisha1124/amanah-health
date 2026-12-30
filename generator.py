@@ -44,8 +44,8 @@ import questions
 import safety
 import store
 import verifier
-from brief import (BriefRefused, compose, count_section, findings_section,
-                   history_section, preference_section)
+from brief import (BriefRefused, about_section, compose, count_section, findings_section,
+                   history_section, preference_section, summary_facts, summary_section)
 from extract import Model
 from schema import ClinicalBrief, Finding, Presence, Section, Segment, TrackedItem
 from verifier import Dropped, Verification
@@ -235,7 +235,11 @@ def brief_sections(brief: ClinicalBrief, conn: sqlite3.Connection | None = None,
     preference = preference_section(store.requests_female_clinician(conn)
                                     if conn else None)
     said = store.said_counts(conn) if conn else None   # how often she said each
-    sections = [findings_section(brief, said), count_section(brief)]
+    about = store.about(conn) if conn else {f: {"value": None, "status": "unasked"}
+                                            for f in store.ABOUT_FIELDS}
+    # It opens with one summary line, then what she told us about herself.
+    sections = [summary_section(summary_facts(brief, about, encounters)), about_section(about),
+                findings_section(brief, said), count_section(brief)]
     if preference:
         sections.append(preference)
     return sections + [history_section(counts, encounters)]

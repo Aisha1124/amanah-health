@@ -379,6 +379,17 @@ pipeline itself is `run_pipeline.pipeline()`. Controls:
   `no-store`. Static paths cannot escape `static/`.
 - Logs carry rule names, counts and drop reasons, never her narrative,
   her quotes or an encounter's text.
+- `POST /about` (since 39) takes her name or initials, age, whether she has
+  been pregnant and the first day of her last period. All four keys are
+  required, each a value or `null` for skipped; each is checked by
+  `store.check_about` (age a whole number 8–100, pregnant `yes`/`no`, a date
+  not after today, a name of at most 60 characters), and nothing is stored
+  unless all four pass. Nothing is corrected: "about 21" is refused, not
+  rounded. The log names which fields were given, never their values. A
+  skipped field is "not given" in the brief; nothing is ever filled in from
+  elsewhere in the record. The brief's summary line uses only her age as
+  given, her own words for how long, and counts from the record: it never
+  computes a duration from two answers.
 - Binds to 127.0.0.1 unless `--host` says otherwise. The rate limiter is
   in memory, per process.
 

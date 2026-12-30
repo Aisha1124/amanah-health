@@ -227,7 +227,7 @@ class Walkthrough(unittest.TestCase):
     def test_the_brief_comes_into_view_when_nothing_is_left_to_ask(self):
         self.assertIn('$("brief").scrollIntoView(', JS)
         self.assertIn("return Boolean(d) && !(d.prompts.length || (d.choices || []).length);", JS)
-        self.assertEqual(JS.count("revealAfterReply("), 3)  # defined, after send, after a choice
+        self.assertEqual(JS.count("revealAfterReply("), 4)  # defined, after send, after a choice, after About you
         self.assertIn("grid-template-columns: 1.25fr 1fr 1fr", CSS)
 
     def test_no_model_says_why(self):
