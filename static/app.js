@@ -108,7 +108,11 @@ const STR = {
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "Supplementary, not NICE criteria" },
     notMentionedGroup: (labels) => `Not mentioned yet: ${labels.join("; ")}.`,
     inAnswerTo: "in answer to:", saidTimes: (n) => `said ${n} times`,
-    notAskedItem: (label) => `${label}: not asked.`, notAskedWhy: "This question was not put to her (she chose not to be asked).",
+    notAskedItem: (label) => `${label}: not asked.`,
+    // Each decline said as she made it: the two do not mean the same.
+    notAskedWhy: { default: "This question was not put to her (she chose not to be asked).",
+                   not_relevant: "This question was not put to her (she said it is not relevant to her right now).",
+                   prefer_not: "This question was not put to her (she preferred not to say)." },
     counts131: (t) => `NICE NG73 1.3.1 items: ${t.reported} of ${t.of} reported, ${t.denied} denied, ${t.not_mentioned} not mentioned${t.not_asked ? `, ${t.not_asked} not asked` : ""}${t.unknown ? `, ${t.unknown} she does not know` : ""}. A count of what she said, not an assessment.`,
     counts132: (s) => `NICE NG73 1.3.2 [2024], family history: ${s}. Listed separately; not part of the 1.3.1 count.`,
     prefYes: "She would prefer a female clinician.", prefNo: "She has no preference about the clinician's gender.",
@@ -117,6 +121,34 @@ const STR = {
              imaging: ["imaged", "not imaged", "imaging not recorded"],
              referred: ["referred", "not referred", "referral not recorded"] },
     labels: {},
+    // 38: polish
+    intro: (sample) => sample
+      ? "I'm Amanah. I record what you tell me about your symptoms, in your own words, for your next appointment. This sample record belongs to a woman already dismissed three times; start a new record to make one yours."
+      : "I'm Amanah. I record what you tell me about your symptoms, in your own words, for your next appointment. This record is yours: only what you type here.",
+    tryBreakLead: "Press any of these. They are designed to make it fail.",
+    meterKey: "Each bar is one item:",
+    meterGroup: { "1.3.1": "NICE NG73 1.3.1, the six symptoms", "1.3.2": "1.3.2, family", supplementary: "supplementary" },
+    appendOnlyNote: "Append-only record: nothing you say is ever changed or deleted. Anything new is added after it.",
+    print: "Print / Save as PDF",
+    chooseMore: (n) => `I have ${n} more after this.`,
+    // In the conversation: short everyday names. The brief keeps the clinical ones.
+    shortNames: {
+      chronic_pelvic_pain: "pelvic pain most of the time", dysmenorrhoea: "period pain",
+      deep_dyspareunia: "pain during or after sex", cyclical_gi: "bowel pain around your period",
+      cyclical_urinary: "pain or blood passing urine around your period", infertility: "trouble getting pregnant",
+      family_history: "family history", analgesia_response: "how painkillers worked for you",
+      symptom_duration: "how long you've had symptoms", age_at_onset: "how old you were when it started",
+      movement_posture_pain: "pain when you move", orgasm_pain: "pain with orgasm",
+    },
+    chatPresence: { denied: "you said no", unknown: "you don't know" },
+    again: ["Understood.", "Of course.", "All right."],
+    printTitle: "Brief for her appointment",
+    printPrepared: (d) => `Prepared ${d}`, printNext: (d) => `next appointment ${d}`,
+    printNoNext: "no appointment recorded",
+    historyTitle: "Appointment history",
+    historyCols: ["Date", "Clinician", "What she raised", "What she was told", "Examined", "Imaged", "Referred"],
+    yn: { yes: "yes", no: "no", unknown: "not recorded" },
+    printFooter: "A record of what she said. Not a diagnosis or an assessment.",
   },
   ar: {
     brand: "أمانة", brandSub: "صحة", topLabel: "NICE NG73 · سجلّ يُضاف إليه فقط",
@@ -209,7 +241,10 @@ const STR = {
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "معايير إضافية، ليست من NICE" },
     notMentionedGroup: (labels) => `لم يُذكر بعد: ${labels.join("؛ ")}.`,
     inAnswerTo: "إجابةً عن:", saidTimes: (n) => `قالته ${n} مرات`,
-    notAskedItem: (label) => `${label}: لم يُسأل.`, notAskedWhy: "لم يُطرح عليها هذا السؤال (اختارت ألا تُسأل).",
+    notAskedItem: (label) => `${label}: لم يُسأل.`,
+    notAskedWhy: { default: "لم يُطرح عليها هذا السؤال (اختارت ألا تُسأل).",
+                   not_relevant: "لم يُطرح عليها هذا السؤال (قالت إنه لا يخصّها الآن).",
+                   prefer_not: "لم يُطرح عليها هذا السؤال (فضّلت ألا تقول)." },
     counts131: (t) => `معايير NICE NG73 1.3.1: ${t.reported} من ${t.of} مُبلَّغ، ${t.denied} منفي، ${t.not_mentioned} لم يُذكر${t.not_asked ? `، ${t.not_asked} لم يُسأل` : ""}${t.unknown ? `، ${t.unknown} لا تعرف` : ""}. عدٌّ لما قالته، وليس تقييمًا.`,
     counts132: (s) => `NICE NG73 1.3.2 [2024]، التاريخ العائلي: ${s}. مُدرج على حدة؛ ليس جزءًا من عدّ 1.3.1.`,
     prefYes: "تفضّل أن تكون الطبيبة امرأة.", prefNo: "لا تفضيل لديها بشأن جنس الطبيب.",
@@ -217,6 +252,32 @@ const STR = {
     flags: { examined: ["فُحصت", "لم تُفحص", "الفحص غير مسجّل"],
              imaging: ["صُوِّرت", "لم تُصوَّر", "التصوير غير مسجّل"],
              referred: ["أُحيلت", "لم تُحَل", "الإحالة غير مسجّلة"] },
+    intro: (sample) => sample
+      ? "أنا أمانة. أسجّل ما تخبرينني به عن أعراضكِ، بكلماتكِ أنتِ، لموعدكِ القادم. هذا السجلّ النموذجي لامرأة صُرفت ثلاث مرات من قبل؛ ابدئي سجلًّا جديدًا ليكون لكِ."
+      : "أنا أمانة. أسجّل ما تخبرينني به عن أعراضكِ، بكلماتكِ أنتِ، لموعدكِ القادم. هذا السجلّ لكِ: فقط ما تكتبينه هنا.",
+    tryBreakLead: "اضغطي أيًّا من هذه. صُمّمت لتجعله يخطئ.",
+    meterKey: "كل شريط معيار واحد:",
+    meterGroup: { "1.3.1": "NICE NG73 1.3.1، الأعراض الستة", "1.3.2": "1.3.2، العائلة", supplementary: "إضافية" },
+    appendOnlyNote: "سجلّ يُضاف إليه فقط: لا يُغيَّر ولا يُحذف شيء مما تقولينه. كل جديد يُضاف بعده.",
+    print: "طباعة / حفظ بصيغة PDF",
+    chooseMore: (n) => `لديّ بعد هذا ${n === 1 ? "سؤال واحد" : `${n} أسئلة`}.`,
+    shortNames: {
+      chronic_pelvic_pain: "ألم الحوض معظم الوقت", dysmenorrhoea: "ألم الدورة",
+      deep_dyspareunia: "ألم أثناء الجماع أو بعده", cyclical_gi: "ألم الأمعاء حول موعد الدورة",
+      cyclical_urinary: "ألم أو دم عند التبول حول موعد الدورة", infertility: "صعوبة الحمل",
+      family_history: "التاريخ العائلي", analgesia_response: "أثر المسكنات عليكِ",
+      symptom_duration: "منذ متى لديكِ الأعراض", age_at_onset: "عمركِ حين بدأت",
+      movement_posture_pain: "ألم مع الحركة", orgasm_pain: "ألم مع النشوة",
+    },
+    chatPresence: { denied: "قلتِ لا", unknown: "لا تعرفين" },
+    again: ["فهمت.", "بالتأكيد.", "حسنًا."],
+    printTitle: "ملخّص لموعدها",
+    printPrepared: (d) => `أُعدّ في ${d}`, printNext: (d) => `الموعد القادم ${d}`,
+    printNoNext: "لا موعد مسجّل",
+    historyTitle: "تاريخ المواعيد",
+    historyCols: ["التاريخ", "الطبيب", "ما أثارته", "ما قيل لها", "فُحصت", "صُوِّرت", "أُحيلت"],
+    yn: { yes: "نعم", no: "لا", unknown: "غير مسجّل" },
+    printFooter: "سجلّ لما قالته. ليس تشخيصًا ولا تقييمًا.",
     labels: {
       chronic_pelvic_pain: "ألم حوضي مزمن",
       dysmenorrhoea: "ألم مرتبط بالدورة يؤثر في الأنشطة اليومية وجودة الحياة",
@@ -428,8 +489,13 @@ function renderCriteria(rec) {
       g.append(el("div", { cls: `bar ${group === "supplementary" ? "sup" : ""} ${c.presence}`,
                             attrs: { title: s, "aria-label": s } }));
     }
-    bars.append(g);
+    // Each group says what it is, under its bars.
+    bars.append(el("div", { cls: "bar-col" }, g, el("span", { cls: "bar-caption", text: t.meterGroup[group] })));
   }
+  // What a bar's colour means.
+  $("meter-key").replaceChildren(...["reported", "denied", "unknown", "not_asked", "not_mentioned"].map((p) =>
+    el("span", { cls: "key-item" }, el("span", { cls: `key-swatch bar ${p}` }), document.createTextNode(t[p]))));
+  $("meter-key").prepend(el("span", { cls: "key-lead", text: t.meterKey }));
   const t131 = rec.tally["1.3.1"];
   // <bdi> isolates the Latin guideline ids from the Arabic around them.
   $("tally").replaceChildren(
@@ -449,10 +515,14 @@ function flags(e) {
 
 // One line naming what her last message did to the record, from the store
 // stage: each item added or updated, or plainly nothing.
-function changeText(rec, m) {
+// `chat`: said to her in the conversation, with short everyday names ("bowel
+// pain around your period") and "you". The brief keeps the clinical names.
+function changeText(rec, m, chat = false) {
   const t = T();
-  const name = (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
-  const parts = m.changes.map((c) => t.changePart(name(c.item), c.change, t[c.presence]));
+  const name = chat ? (id) => t.shortNames[id] || id
+                    : (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
+  const presence = chat ? (p) => t.chatPresence[p] || t[p] : (p) => t[p];
+  const parts = m.changes.map((c) => t.changePart(name(c.item), c.change, presence(c.presence)));
   if (m.history) parts.push(t.changeHistory);
   if (m.booked) parts.push(t.changeBooked(fmtDate(m.booked)));
   // Nothing changed: say why, in the server's words, when it gave a reason
@@ -499,7 +569,7 @@ function renderBrief(rec) {
       // A choice she made is not silence: said in the system's own words.
       box.append(el("div", { cls: "brief-item" },
         el("div", { cls: "label not-asked", text: t.notAskedItem(named(id)) }),
-        el("p", { cls: "not-asked-why", text: t.notAskedWhy })));
+        el("p", { cls: "not-asked-why", text: t.notAskedWhy[rec.not_asked_choice] || t.notAskedWhy.default })));
     }
     if (view.not_mentioned.length) {
       box.append(el("div", { cls: "brief-item" }, el("div", { cls: "label",
@@ -530,6 +600,71 @@ function renderBrief(rec) {
   // The citation as the API gives it: an exact string the verifier exempts.
   body.append(state.lang === "ar" ? el("p", { cls: "source", text: rec.guideline.source_ar })
                                   : el("p", { cls: "source", text: rec.guideline.source, dir: "ltr", lang: "en" }));
+}
+
+// --- the brief on paper: Print / Save as PDF ---------------------------------
+// Drawn from the same record as the page, just before printing; the print
+// stylesheet (@media print in style.css) shows only this, black on white.
+// Full clinical names, her quote with the question underneath, appointment
+// history as a table, and a footer on every page.
+
+function renderPrint(rec) {
+  const t = T();
+  const out = $("print-brief");
+  if (!rec) { out.replaceChildren(); return; }
+  out.dir = state.lang === "ar" ? "rtl" : "ltr";
+  out.lang = state.lang;
+  const named = (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
+  const head = el("header", { cls: "p-head" },
+    el("h1", { text: t.printTitle }),
+    el("p", { cls: "p-meta", text: [t.printPrepared(fmtDate(rec.today)),
+      rec.next_appointment ? t.printNext(fmtDate(rec.next_appointment)) : t.printNoNext].join(" · ") }));
+  const body = [head];
+  for (const view of rec.brief) {
+    const sec = el("section", { cls: "p-group" }, el("h2", { text: t.group[view.group] }));
+    for (const it of view.items) {
+      const item = el("div", { cls: "p-item" }, el("h3", { text: named(it.item) }));
+      for (const f of it.entries) {
+        const meta = [t[f.presence], f.cycle_relation !== "unclear" ? t.cycle[f.cycle_relation] : "",
+                      f.asked ? t.whenAsked : "", f.times > 1 ? t.saidTimes(f.times) : ""].filter(Boolean).join(" · ");
+        item.append(el("p", { cls: "p-quote", dir: "auto" }, document.createTextNode(`“${f.quote}”`),
+                       el("span", { cls: "p-quote-meta", text: ` (${meta})` })));
+        if (f.question) item.append(el("p", { cls: "p-question", dir: "auto", text: `${t.inAnswerTo} ${f.question}` }));
+      }
+      sec.append(item);
+    }
+    for (const id of view.not_asked) {
+      sec.append(el("p", { cls: "p-quiet", text: `${t.notAskedItem(named(id))} ${t.notAskedWhy[rec.not_asked_choice] || t.notAskedWhy.default}` }));
+    }
+    if (view.not_mentioned.length) sec.append(el("p", { cls: "p-quiet", text: t.notMentionedGroup(view.not_mentioned.map(named)) }));
+    body.push(sec);
+  }
+  const t131 = rec.tally["1.3.1"];
+  body.push(el("section", { cls: "p-counts" }, el("p", { text: t.counts131(t131) }),
+    el("p", { text: t.counts132(t[rec.tally["1.3.2"]]) }),
+    ...(rec.female_clinician === null || rec.female_clinician === undefined ? []
+        : [el("p", { text: rec.female_clinician ? t.prefYes : t.prefNo })])));
+  const visits = rec.encounters.filter((e) => (e.raised || e.outcome) && (!e.date_given || e.date <= rec.today));
+  if (visits.length) {
+    const yn = (v) => (v === true ? t.yn.yes : v === false ? t.yn.no : t.yn.unknown);
+    const table = el("table", { cls: "p-history" },
+      el("thead", {}, el("tr", {}, ...t.historyCols.map((h) => el("th", { text: h })))),
+      el("tbody", {}, ...visits.map((e) => el("tr", {},
+        el("td", { text: e.date_given ? fmtDate(e.date) : t.dateNotGiven }), el("td", { text: e.clinician }),
+        el("td", { dir: "auto", text: e.raised ? `“${e.raised}”` : "" }),
+        el("td", { dir: "auto", text: e.outcome ? `“${e.outcome}”` : "" }),
+        el("td", { text: yn(e.examined) }), el("td", { text: yn(e.imaging) }), el("td", { text: yn(e.referred) })))));
+    body.push(el("section", { cls: "p-group" }, el("h2", { text: t.historyTitle }), table));
+  }
+  // On every printed page: what this is, and what it is not.
+  body.push(el("footer", { cls: "p-foot" }, el("p", { text: t.printFooter }),
+    el("p", { text: state.lang === "ar" ? rec.guideline.source_ar : rec.guideline.source })));
+  out.replaceChildren(...body);
+}
+
+function printBrief() {
+  renderPrint(state.record);
+  window.print();
 }
 
 async function downloadBrief() {
@@ -584,7 +719,13 @@ function renderThread() {
   // After an urgent stop no reply is live: nothing is asked under it.
   const live = state.questionsEnded ? -1 : state.thread.map((m) => Boolean(m.decision)).lastIndexOf(true);
   let asked = null;   // the question the agent asked just before
+  let lastSaid = [];   // the previous reply's lines: never said twice in a row
   list.replaceChildren(...state.thread.map((m, i) => {
+    if (m.intro) {
+      // First person, before anything else: what Amanah does, whose record this is.
+      return el("li", { cls: "msg agent intro" },
+        el("p", { text: t.intro(Boolean(state.record && state.record.sample)) }));
+    }
     if (m.who === "her") {
       const li = el("li", { cls: "msg her" });
       // The question she answered, unless it is the agent's message just above.
@@ -604,7 +745,7 @@ function renderThread() {
     if (m.text) li.append(el("p", { text: m.text, dir: "auto" }));
     if (m.ack) li.append(el("p", { text: t[m.ack] }));
     if (m.decision) {
-      appendDecision(li, m.decision, i === live, m.after);
+      lastSaid = appendDecision(li, m.decision, i === live, m.after, lastSaid);
       asked = m.decision.prompts[0] || null;
     }
     if (i === state.howAt && state.result) li.append(howIDecided());
@@ -652,24 +793,37 @@ function revealAfterReply(d) {
   setTimeout(go, reduced ? 0 : STAGES.length * STEP + 120);
 }
 
-function appendDecision(li, d, live, after) {
+// `prev`: the lines the previous reply said. Returns the lines this one said,
+// so no reply says the same thing twice in a row.
+function appendDecision(li, d, live, after, prev = []) {
   const t = T();
-  // What her message did, first: the same line the brief opens with.
+  const spoken = [];
+  // A line just said is not said again: an ordinary short word instead.
+  const fresh = (text) => {
+    const line = prev.includes(text) ? t.again.find((a) => !prev.includes(a) && !spoken.includes(a)) : text;
+    spoken.push(line);
+    return line;
+  };
+  // What her message did, first, in everyday words (the brief keeps the
+  // clinical names).
   if (after && state.record) {
-    const c = changeText(state.record, after);
-    li.append(el("p", { cls: `msg-change ${c.none ? "none" : ""}`.trim(), text: c.text }));
+    const c = changeText(state.record, after, true);
+    li.append(el("p", { cls: `msg-change ${c.none ? "none" : ""}`.trim(), text: fresh(c.text) }));
   }
+  const choices = d.choices || [];
   const lead = d.action === "WAIT_UNTIL" ? t.replyWait(fmtDate(d.until))
     : d.action === "BRIEF" ? t.replyBrief
     : d.action === "ESCALATE" ? t.replyEscalate
     : d.refused_wait ? t.replyRefusedWait
-    : d.prompts.length || d.choices.length ? "" : t.replyNoQuestions;
-  if (lead) li.append(el("p", { text: lead }));
+    : d.prompts.length || choices.length ? "" : t.replyNoQuestions;
+  // A closing line just said is simply left out.
+  if (lead && !prev.includes(lead)) { li.append(el("p", { text: lead })); spoken.push(lead); }
+  // One ask at a time: the question if there is one, else one choice. The
+  // count of what is still to come includes the choices.
+  const more = d.prompts.length + choices.length - 1;
   if (d.prompts.length) {
-    // One question at a time, and the question is the message.
     li.append(el("p", { cls: "agent-question", text: d.prompts[0], dir: "auto" }));
-    if (live) li.append(el("p", { cls: "hint", text: d.prompts.length > 1
-      ? t.answerBelowMore(d.prompts.length - 1) : t.answerBelow }));
+    if (live) li.append(el("p", { cls: "hint", text: more > 0 ? t.answerBelowMore(more) : t.answerBelow }));
   }
   // No appointment yet: ask for its date too, once, under the question.
   if (d.needs_appointment && live) li.append(el("p", { cls: "hint appt-hint", text: t.apptHint }));
@@ -677,9 +831,10 @@ function appendDecision(li, d, live, after) {
     li.append(el("p", { cls: "hint mono", text: t.heldUntil(fmtDate(d.until)) }),
       el("div", { cls: "asks held" }, ...d.held_prompts.map((q) => el("span", { cls: "ask", text: q, dir: "auto" }))));
   }
-  // Choices are offered in the latest reply only: an earlier offer is either
-  // answered (her answer follows it) or offered again, not repeated in each.
-  for (const c of live ? d.choices || [] : []) {
+  // Choices are offered in the latest reply only, and only once no question
+  // is left: one ask at a time.
+  const c = live && !d.prompts.length ? choices[0] : null;
+  if (c) {
     const card = el("div", { cls: "choice" }, el("p", { cls: "choice-prompt", text: c.prompt, dir: "auto" }));
     const row = el("div", { cls: "choice-options" });
     for (const o of c.options) {
@@ -689,7 +844,9 @@ function appendDecision(li, d, live, after) {
     }
     card.append(row);
     li.append(card);
+    if (more > 0) li.append(el("p", { cls: "hint", text: t.chooseMore(more) }));
   }
+  return spoken;
 }
 
 // `item` tells the server which question she is answering, so a bare "yes"
@@ -1009,6 +1166,7 @@ async function switchRecord(path) {
     $("narrative").value = "";
     $("urgent-band").hidden = true;
     await refresh();
+    state.thread.push({ who: "agent", intro: true });
     agentSays(state.plan);
     setLang(state.lang);
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
@@ -1136,6 +1294,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
   $("download").addEventListener("click", downloadBrief);
+  $("print").addEventListener("click", printBrief);
+  // Ctrl+P prints the same paper brief, not the screen.
+  window.addEventListener("beforeprint", () => renderPrint(state.record));
   $("new-record").addEventListener("click", () => switchRecord("/record/new"));
   $("back-sample").addEventListener("click", () => switchRecord("/record/sample"));
   $("context-clear").addEventListener("click", clearContext);
@@ -1167,6 +1328,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     await refresh();
     // A record she has written to already carries her language.
     if (state.record.findings.length) state.lang = state.plan.language || "en";
+    state.thread.push({ who: "agent", intro: true });
     agentSays(state.plan);
     setLang(state.lang);
   } catch (err) { showError(err.message); }

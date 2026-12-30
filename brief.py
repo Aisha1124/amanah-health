@@ -19,7 +19,7 @@ from typing import Iterable
 import questions
 import safety
 import verifier
-from schema import (HISTORY, NICE, NICE_FAMILY, NOT_ASKED_REASON, SOURCES,
+from schema import (HISTORY, NICE, NICE_FAMILY, SOURCES,
                     SUPPLEMENTARY, ClinicalBrief, CycleRelation, Finding, Line,
                     Presence, Section, Segment, TrackedItem, Voice)
 from verifier import BriefViolation
@@ -175,7 +175,7 @@ def findings_section(brief: ClinicalBrief, counts: dict | None = None) -> Sectio
             # Silence she chose is not silence: say so, never "not mentioned".
             lines.append((_system(f"- {item.label}: not asked."),))
             lines.append((_system(f"    This question was not put to her "
-                                  f"({NOT_ASKED_REASON})."),))
+                                  f"({brief.not_asked_reason()})."),))
         if view.not_mentioned:
             lines.append((_system("- Not mentioned yet: " + "; ".join(
                 i.label for i in view.not_mentioned) + "."),))

@@ -49,8 +49,10 @@ class Declined(Record):
                 text = self.brief()
                 self.assertIn("- Deep pain during or after sexual intercourse: not asked.", text)
                 self.assertIn("- Pain during or after orgasm: not asked.", text)
-                self.assertIn("This question was not put to her (she chose not to be asked).",
-                              text)
+                # Each decline is said as she made it (38): the two differ.
+                reason = {"not_relevant": "she said it is not relevant to her right now",
+                          "prefer_not": "she preferred not to say"}[choice]
+                self.assertIn(f"This question was not put to her ({reason}).", text)
                 self.assertNotIn("Deep pain during or after sexual intercourse: not mentioned",
                                  text)
                 self.assertNotIn("Pain during or after orgasm: not mentioned", text)
@@ -193,7 +195,8 @@ class OverHttp(unittest.TestCase):
         presence = {c["item"]: c["presence"] for c in rec["criteria"]}
         self.assertEqual(presence["deep_dyspareunia"], "not_asked")
         self.assertEqual(presence["orgasm_pain"], "not_asked")
-        self.assertEqual(rec["not_asked_reason"], "she chose not to be asked")
+        self.assertEqual(rec["not_asked_reason"], "she preferred not to say")
+        self.assertEqual(rec["not_asked_choice"], "prefer_not")
         self.assertNotIn("sensitive_questions",
                          [c["id"] for c in self.http("GET", "/plan")[1]["choices"]])
         self.assertIn("not asked.", self.http("GET", "/brief")[1]["brief"])

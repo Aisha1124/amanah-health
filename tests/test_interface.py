@@ -87,9 +87,10 @@ class McpPanel(unittest.TestCase):
 class ArabicChrome(unittest.TestCase):
     """The Arabic path has no English words of its own. Identifiers stay in
     Latin: the guideline (NICE NG73), the protocol (MCP, stdio), the model
-    provider (OpenAI). Rule ids and item ids come from the API, not here."""
+    provider (OpenAI), the file format (PDF). Rule ids and item ids come from
+    the API, not here."""
 
-    IDENTIFIERS = {"NICE", "NG73", "MCP", "stdio", "OpenAI"}
+    IDENTIFIERS = {"NICE", "NG73", "MCP", "stdio", "OpenAI", "PDF"}
     AR = JS[JS.index("\n  ar: {"):JS.index("\n};", JS.index("\n  ar: {"))]
 
     def strings(self):
@@ -151,7 +152,7 @@ class TheAgentSpeaks(unittest.TestCase):
         self.assertIn("agentSays(plan.decision, state.lastMessage);", JS)
 
     def test_the_reply_says_what_her_message_did(self):
-        self.assertIn("const c = changeText(state.record, after);", JS)
+        self.assertIn("const c = changeText(state.record, after, true);", JS)
         self.assertIn("function changeLine(rec)", JS)   # and the brief keeps its line
 
     def test_the_stages_fold_under_the_reply(self):
@@ -161,9 +162,36 @@ class TheAgentSpeaks(unittest.TestCase):
         self.assertIn('slot.append($("instrument"))', JS)
 
     def test_only_the_latest_reply_takes_an_answer(self):
-        self.assertIn("appendDecision(li, m.decision, i === live, m.after);", JS)
+        self.assertIn("appendDecision(li, m.decision, i === live, m.after, lastSaid);", JS)
         decision = JS[JS.index("function appendDecision"):JS.index("function setContext")]
-        self.assertIn("for (const c of live ? d.choices || [] : [])", decision)   # offered once
+        # Offered once, in the latest reply, and one ask at a time (38).
+        self.assertIn("const c = live && !d.prompts.length ? choices[0] : null;", decision)
+        # "I have N more" counts the choice cards too.
+        self.assertIn("const more = d.prompts.length + choices.length - 1;", decision)
+
+    def test_no_line_is_said_twice_in_a_row(self):
+        decision = JS[JS.index("function appendDecision"):JS.index("function setContext")]
+        self.assertIn("prev.includes(text)", decision)
+        self.assertIn("if (lead && !prev.includes(lead))", decision)
+
+    def test_the_chat_uses_short_names_and_the_brief_the_clinical_ones(self):
+        self.assertIn('cyclical_gi: "bowel pain around your period"', JS)
+        self.assertIn("changeText(state.record, after, true)", JS)          # the chat
+        self.assertIn("changeText(rec, state.lastMessage)", JS)             # the brief
+
+    def test_the_meter_is_labelled_and_append_only_explained(self):
+        self.assertIn('id="meter-key"', HTML)
+        self.assertIn('data-i18n="appendOnlyNote"', HTML)
+        self.assertIn("Append-only record: nothing you say is ever changed or deleted.", JS)
+
+    def test_the_judge_is_invited_to_break_it(self):
+        aside = HTML[HTML.index('<aside class="break">'):HTML.index("</aside>")]
+        self.assertLess(aside.index('data-i18n="tryBreakLead"'), aside.index('data-i18n="tryBreak"'))
+        self.assertIn('"Press any of these. They are designed to make it fail."', JS)
+
+    def test_a_first_person_opening(self):
+        self.assertIn("I'm Amanah. I record what you tell me about your symptoms", JS)
+        self.assertIn('{ who: "agent", intro: true }', JS)
 
     def test_the_context_line_is_quiet(self):
         self.assertIn('data-i18n="contextNote"', HTML)

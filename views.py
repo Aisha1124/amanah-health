@@ -12,7 +12,7 @@ import agent
 import store
 from brief import (NG73_HEADING, NG73_SOURCE, NG73_SOURCE_AR, grouped, ng73_count,
                    ng73_not_asked, ng73_unknown, overall)
-from schema import NICE, NICE_FAMILY, NOT_ASKED_REASON, SUPPLEMENTARY, TrackedItem
+from schema import NICE, NICE_FAMILY, SUPPLEMENTARY, TrackedItem
 
 
 def finding(f) -> dict:
@@ -106,7 +106,8 @@ def record(conn: sqlite3.Connection, today: date | None = None,
                   "1.3.2": overall(rec, TrackedItem.FAMILY_HISTORY).value},
         "guideline": {"heading": NG73_HEADING, "source": NG73_SOURCE,
                       "source_ar": NG73_SOURCE_AR},
-        "not_asked_reason": NOT_ASKED_REASON,
+        "not_asked_reason": rec.not_asked_reason(),
+        "not_asked_choice": rec.not_asked_choice or None,   # which decline she chose
         "sensitive_consent": obs.sensitive_consent,
         "female_clinician": obs.female_clinician,
     }

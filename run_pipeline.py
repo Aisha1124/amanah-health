@@ -389,8 +389,12 @@ def why_nothing(narrative: str, candidates: list,
                              words name no item. The question is asked again,
                              phrased differently (questions.RETRY).
       store.no_item_matched  no words of hers matched any of the twelve items
+      message.courtesy       "Thank you", "Hello", "ok": answered in kind
     """
     item = answering.value if answering else None
+    polite = courtesy(narrative)
+    if polite and not candidates:
+        return polite
     if candidates:
         n = len(candidates)
         return {"rule": "store.all_dropped", "proposed": n, "item": item, "text": {
@@ -406,8 +410,29 @@ def why_nothing(narrative: str, candidates: list,
             "en": "I didn't catch a yes or no there, so I'll ask again.",
             "ar": "لم ألتقط نعم أو لا في ردّكِ، لذا سأسأل مرة أخرى."}}
     return {"rule": "store.no_item_matched", "item": None, "text": {
-        "en": "None of the words matched one of the twelve items.",
-        "ar": "لم تطابق أي كلمة أحد المعايير الاثني عشر."}}
+        "en": "Thank you for telling me. Nothing in that goes into your record: "
+              "I only record your symptoms, in your own words.",
+        "ar": "شكرًا لأنكِ أخبرتِني. لا شيء من ذلك يدخل سجلّكِ: أسجّل أعراضكِ فقط، "
+              "بكلماتكِ أنتِ."}}
+
+
+# A courtesy is answered like a person would answer it.
+_THANKS = re.compile(r"thank|thx|\bty\b|cheers|شكر|مشكور|يعطيك")
+_GREETING = re.compile(r"\b(hello|hi|hey)\b|مرحبا|اهلا|السلام")
+
+
+def courtesy(narrative: str) -> dict | None:
+    """A reply to "Thank you", "Hello" or "ok", or None if it is not one."""
+    if not verifier.is_non_answer(narrative):
+        return None
+    norm = safety.normalise(narrative)
+    if _THANKS.search(norm):
+        text = {"en": "You're welcome.", "ar": "على الرحب والسعة."}
+    elif _GREETING.search(norm):
+        text = {"en": "Hello.", "ar": "أهلًا بكِ."}
+    else:
+        text = {"en": "All right.", "ar": "حسنًا."}
+    return {"rule": "message.courtesy", "item": None, "text": text}
 
 
 def _counts(conn: sqlite3.Connection) -> dict:

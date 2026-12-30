@@ -169,9 +169,11 @@ def brief(conn: sqlite3.Connection) -> ClinicalBrief:
             r["source_quote"], CycleRelation(r["cycle_relation"]),
             asked=bool(r["answered"]),
         ))
-    declined = consent(conn, SENSITIVE) in DECLINED
+    choice = consent(conn, SENSITIVE)
+    declined = choice in DECLINED
     return ClinicalBrief(tuple(findings),
-                         frozenset(SENSITIVE_ITEMS) if declined else frozenset())
+                         frozenset(SENSITIVE_ITEMS) if declined else frozenset(),
+                         choice if declined else "")
 
 
 def said_counts(conn: sqlite3.Connection) -> dict[tuple, int]:

@@ -47,6 +47,9 @@
   <section class="criteria">
     <div id="bars" class="bars"></div>
     <p id="tally" class="tally mono"></p>
+    <!-- What the bars mean, and what "append-only" means, in a few words. -->
+    <p id="meter-key" class="meter-key"></p>
+    <p class="meter-key" data-i18n="appendOnlyNote"></p>
   </section>
 
   <main class="columns">
@@ -89,6 +92,7 @@
     </section>
 
     <aside class="break">
+      <p class="aside-lead" data-i18n="tryBreakLead"></p>
       <h2 class="aside-title" data-i18n="tryBreak"></h2>
       <div id="probes" class="probes"></div>
     </aside>
@@ -97,7 +101,10 @@
   <section id="brief" class="brief" aria-labelledby="brief-title">
     <div class="brief-head">
       <h2 id="brief-title" class="brief-title" data-i18n="briefTitle"></h2>
-      <button id="download" type="button" class="download" data-i18n="download"></button>
+      <div class="brief-actions">
+        <button id="print" type="button" class="download" data-i18n="print"></button>
+        <button id="download" type="button" class="download" data-i18n="download"></button>
+      </div>
     </div>
     <div id="brief-body"></div>
   </section>
@@ -122,5 +129,8 @@
       <p class="mcp-note" data-i18n="mcpNote"></p>
     </div>
   </details>
+
+  <!-- The brief for paper: drawn only for print (see @media print). -->
+  <article id="print-brief" class="print-brief"></article>
 </body>
 </html>

@@ -132,12 +132,21 @@ class Finding:
 # these items are NOT_ASKED, for this reason, and never counted as gaps.
 SENSITIVE_ITEMS = (TrackedItem.DEEP_DYSPAREUNIA, TrackedItem.ORGASM_PAIN)
 NOT_ASKED_REASON = "she chose not to be asked"
+# Which choice she made, said as she made it: the two do not mean the same.
+NOT_ASKED_REASONS = {
+    "not_relevant": "she said it is not relevant to her right now",
+    "prefer_not": "she preferred not to say",
+}
 
 
 @dataclass(frozen=True)
 class ClinicalBrief:
     findings: tuple[Finding, ...] = field(default_factory=tuple)
     not_asked: frozenset = frozenset()  # items she chose not to be asked about
+    not_asked_choice: str = ""          # "not_relevant" | "prefer_not", when she chose
+
+    def not_asked_reason(self) -> str:
+        return NOT_ASKED_REASONS.get(self.not_asked_choice, NOT_ASKED_REASON)
 
     def substantiated(self) -> tuple[Finding, ...]:
         return tuple(f for f in self.findings if f.is_substantiated())

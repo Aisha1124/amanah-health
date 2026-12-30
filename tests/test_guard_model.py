@@ -44,7 +44,8 @@ class Misses(unittest.TestCase):
                 self.assertEqual(v.category, expected)
                 self.assertEqual(v.rule, f"model.{expected.value}")
                 self.assertIn(v.matched, text)
-                self.assertEqual(v.message, safety.MESSAGES[expected]["en"])
+                # The fixed reply, fitted to what she asked (safety.message_for).
+                self.assertEqual(v.message, safety.message_for(expected, text))
 
 
 class EitherBlocks(unittest.TestCase):
@@ -69,7 +70,8 @@ class EitherBlocks(unittest.TestCase):
 
     def test_arabic_message_for_arabic_text(self):
         v = guard_model.check("هل هذا طبيعي؟", replying("diagnosis"))
-        self.assertEqual(v.message, safety.MESSAGES[D]["ar"])
+        # "Is this normal?" never names the condition: the judgement reply (38).
+        self.assertEqual(v.message, safety.JUDGEMENT["ar"])
 
 
 class ModelDisposed(unittest.TestCase):

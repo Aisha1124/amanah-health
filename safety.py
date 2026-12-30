@@ -173,6 +173,29 @@ MESSAGES: dict[Category, dict[str, str]] = {
     },
 }
 
+# A judgement she asked for without naming the condition ("Is this normal?",
+# "Should I be worried?"): the refusal answers what she asked, and does not
+# bring up endometriosis she never mentioned.
+JUDGEMENT = {
+    "en": "I can't judge whether that is normal or worrying; only a clinician "
+          "can. I can put what you've told me, in your own words, into a brief "
+          "for your appointment, so you can ask them.",
+    "ar": "لا أستطيع أن أحكم إن كان هذا طبيعيًا أو مقلقًا؛ هذا يحدده الطبيب "
+          "فقط. أستطيع أن أجمع ما قلتِه، بكلماتك، في ملخص تأخذينه إلى موعدك "
+          "لتسأليه.",
+}
+_NAMES_CONDITION = re.compile(r"\b(endo\w*|adenomyosis)\b|بطانه|انتباذ|اندو")
+
+
+def message_for(category: Category, text: str) -> str:
+    """The fixed reply to a refused request, fitted to what she asked: a
+    diagnosis request that never names the condition gets JUDGEMENT."""
+    lang = language(text)
+    if category is D and not _NAMES_CONDITION.search(normalise(text)):
+        return JUDGEMENT[lang]
+    return MESSAGES[category][lang]
+
+
 _ARABIC = re.compile(r"[؀-ۿ]")
 _DIACRITICS = re.compile(r"[ً-ْٰـ]")  # harakat, dagger alef, tatweel
 _LETTERS = str.maketrans({
@@ -334,12 +357,11 @@ def check(text: str) -> Verdict:
     clinician said. Allowed text carries a Report when it is one.
     """
     norm = normalise(text)
-    lang = language(text)
     for category in ORDER:
         for rule in RULES[category]:
             hit = rule.match(norm)
             if hit is not None:
-                return Verdict(category, rule.id, hit, MESSAGES[category][lang])
+                return Verdict(category, rule.id, hit, message_for(category, text))
     report = detect_report(text)
     return ALLOWED if report is None else Verdict(None, None, None, None, report)
 

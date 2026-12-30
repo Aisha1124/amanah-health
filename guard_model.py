@@ -94,7 +94,7 @@ def model_verdict(text: str, model: Model, question: str | None = None) -> Verdi
         return None
     category, quote = found
     return Verdict(category, f"model.{category.value}", quote,
-                   safety.MESSAGES[category][safety.language(text)])
+                   safety.message_for(category, text))
 
 
 def combine(rules: Verdict, by_model: Verdict | None) -> Verdict:

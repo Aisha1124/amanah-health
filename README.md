@@ -211,30 +211,13 @@ on. The numbers are the walkthrough's.
 - **A clinician's words inside a longer message are missed (12).** "The GP
   said…" on its own is recorded in her appointment history. "…she told me
   it was stress" in the middle of a paragraph is not, and nothing says so.
-- **The first view does not explain itself (13).** There is no greeting or
-  one-line introduction. The sample is "a woman already dismissed three
-  times", yet the agent asks the visitor "you" its questions, so it is not
-  clear whose record she is answering for.
-- **Several asks arrive at once (14).** A question can come with two choice
-  cards under it, and "I have 2 more after this" does not count the cards.
-- **Booking used to read as history (15).** This one is fixed: since 34 a
-  booked appointment reads "appointment booked for …".
-- **Replies to ordinary messages are robotic (16).** "Thank you" gets "This
-  message changed nothing in your record". A question such as "What should
-  I say to my doctor?" gets no acknowledgement, and the same closing line
-  repeats word for word.
-- **A refusal can miss the point of her question (17).** "Is this normal?"
-  is refused with "I can't tell you whether you have endometriosis", though
-  she did not mention endometriosis.
-- **The brief's wording leaks into the chat (18).** A reply says "Family
-  history added (she does not know)", in the third person, to the woman it
-  is talking to. Item names are long clinical labels.
+- **A question to the agent gets a generic reply (16, in part).** Since 38
+  "Thank you" is answered in kind and no line repeats twice in a row, but
+  "What should I say to my doctor?" still gets "Nothing in that goes into
+  your record", not an answer to what she asked.
 - **One Arabic count is ungrammatical (19).** "لديّ بعد هذا 2 أسئلة" should
   use the dual, سؤالان.
-- **Two different declines read the same (20).** "Not relevant right now"
-  and "Prefer not to say" both appear in the brief as "she chose not to be
-  asked".
 - **"Back to the sample" shows on the sample (21),** where it only resets it.
-- **Some of the screen is unexplained (22).** The criteria bars have no
-  labels, and "NICE 1.3.1" and "append-only record" are not explained to a
-  first-time visitor.
+
+Fixed since the walkthrough: 15 (34); 13, 14, 16 in part, 17, 18, 20 and
+22 (38).
