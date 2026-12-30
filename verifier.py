@@ -360,9 +360,14 @@ def on_item(item: TrackedItem, norm: str, timed: bool = False) -> bool:
 #   question          taken them); so does a reply about taking or trying
 #                     something and whether it helped.
 #   how long, how old a reply with a time, an age or a number in it.
-#   any open question words that clearly belong to another item are about
-#                     that item, not an answer (belongs_elsewhere): they are
-#                     stored there by the usual rules and the question stays open.
+#   how long, how old a duration or an age answers them, even when her words
+#                     also name a symptom: the question wins ("since my period
+#                     start 14 year age" is duration). A frequency does not:
+#                     "My periods hurt every month" is period pain, and the
+#                     question stays open.
+#   the painkiller    a bare negation or a leading yes or no answers it only
+#   question, weakly  when the words are not about another item
+#                     (belongs_elsewhere): "No, but my periods are agony".
 #
 # The quote is her first sentence, as she wrote it, and the verifier's quote
 # contract holds for it like any other. A model may propose a different
@@ -412,13 +417,18 @@ _FREQUENT = re.compile(
     r"|احيانا|ساعات|غالبا|دائما|دايما|كثيرا|شوي|قليلا|كل مره")
 _PAIN = re.compile(_PAIN_EN + "|" + _PAIN_AR)
 # What can answer "how long" and "how old": a time, an age, a number.
+# A duration or an age: what answers "how long" and "how old". A frequency is
+# not one: "every month" says how often, never how long, so it is left out.
+_NUMBER = (r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+           r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
+           r"a few|few|several|a couple of|couple of|many|a)")
 _TIME_WORDS = re.compile(
-    r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
-    r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|few|several|couple|half)\b"
-    r"|\b(years?|months?|weeks?|days?|since|ago|teens?|teenager|old|age|forever|ever|"
-    r"school|puberty|childhood|first period)\b"
-    r"|سنه|سنتين|سنوات|سنين|شهر|شهور|اشهر|اسبوع|اسابيع|منذ|من زمان|من وانا|عمري|سن "
-    r"|المراهقه|اول دوره|المدرسه|[٠-٩]")
+    r"\d|[٠-٩]"
+    rf"|\b{_NUMBER} (years?|yrs?|months?|weeks?)\b"
+    r"|\b(since|ago|ever since|forever|all my life|for (years|months|ages|a long time)"
+    r"|years|teens?|teenager|aged?|old|puberty|school|childhood|first period)\b"
+    r"|منذ|من زمان|من وانا|من وقت|من يوم|عمري|طول عمري|سنه|سنتين|سنوات|سنين|اشهر|شهور"
+    r"|اسابيع|المراهقه|اول دوره|المدرسه")
 # What can answer the painkiller question: taking, trying, helping.
 _TREATMENT_WORDS = re.compile(
     r"\b(help\w*|work\w*|took|take|takes|taking|tried|try\w*|effect|edge|relief|"
@@ -448,6 +458,12 @@ def answer_quote(item: TrackedItem, source: str) -> str:
     """The words of hers an answer quotes: the first sentence of her reply."""
     return next((m.group(0).strip() for m in _SENTENCE.finditer(source)
                  if m.group(0).strip()), "")
+
+
+def describes_pain(quote: str) -> bool:
+    """Her words describe pain (a pain word), rather than only naming her
+    period or another topic in passing."""
+    return bool(_PAIN.search(normalise(quote)))
 
 
 def is_non_answer(source: str) -> bool:
@@ -486,15 +502,23 @@ def read_reply(item: TrackedItem, source: str) -> Presence | None:
                 return Presence.DENIED   # she has not taken them
         elif _LONE.fullmatch(reply):
             return None                  # yes or no says nothing about how long
-        if belongs_elsewhere(item, source):
-            return None
-        # The painkiller question is answered by what she took, or tried, or
-        # whether it helped: "no not even a single moment" says it did not.
-        content = ((on_item(item, first) or _TREATMENT_WORDS.search(first)
-                    or _LEAD_YES.match(first) or _LEAD_NO.match(first)
+        # When her words answer the question asked, the question wins, even if
+        # they also name a symptom: a duration answer often does ("since my
+        # period start 14 year age"). How long and how old are answered by a
+        # duration or an age; the painkiller question by what she took, tried,
+        # or whether it helped.
+        if item is I.ANALGESIA_RESPONSE:
+            if on_item(item, first) or _TREATMENT_WORDS.search(first):
+                return Presence.REPORTED
+            # A bare negation or a leading yes or no answers it too ("no not
+            # even a single moment"), unless the words are about another
+            # item: "No, but my periods are agony" is about her periods.
+            weak = (_LEAD_YES.match(first) or _LEAD_NO.match(first)
                     or _NEGATION.search(first))
-                   if item is I.ANALGESIA_RESPONSE else _TIME_WORDS.search(first))
-        return Presence.REPORTED if content else None
+            return Presence.REPORTED if weak and not belongs_elsewhere(item, source) else None
+        # Without a duration or an age it answers nothing here, whatever else
+        # it says: "My periods hurt every month" is period pain (31a).
+        return Presence.REPORTED if _TIME_WORDS.search(first) else None
     if item not in YES_NO_QUESTIONS:
         return None
     if _YES.fullmatch(reply):

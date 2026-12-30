@@ -13,6 +13,8 @@
     │  Her answer to the question asked is stored once:                │
     │    answer.duplicate     the same item in the same words, found   │
     │                         again outside the answer                 │
+    │    answer.question_wins another item named in passing inside an  │
+    │                         answer to an open question, no pain said │
     └──────────────────────────────────────────────────────────────────┘
 
 The check is stricter than the verifier's normalised match. _fold folds
@@ -38,6 +40,7 @@ from datetime import date
 from typing import Any
 
 import extract
+import questions
 import safety
 import store
 import verifier
@@ -143,16 +146,35 @@ def _enforce(candidates: list[Any], narrative: str,
 
 
 def _the_answer_once(findings: tuple[Finding, ...]) -> tuple[tuple[Finding, ...], tuple]:
-    """Her answer to the question asked is stored once. If the ordinary rules
-    (or a model) also found that item in the same words of hers, it is the
-    answer, not both: the other finding is dropped as answer.duplicate."""
+    """Her answer to the question asked is stored once.
+
+      answer.duplicate     the ordinary rules (or a model) also found the
+                           answered item in the same words of hers: it is the
+                           answer, not both.
+      answer.question_wins her words answer an open question (how long, how
+                           old, painkillers) and only name another item in
+                           passing, with no pain described: "since my period
+                           start 14 year age" is a duration, not period pain.
+                           Words that describe pain ("since I was 14 and my
+                           periods are agony") keep that finding too.
+    """
     answers = [f for f in findings if f.asked]
+
+    def within(f, a):
+        return _fold(f.source_quote)[0].strip(" .!?؟") in _fold(a.source_quote)[0]
+
     kept, dropped = [], []
     for f in findings:
-        if not f.asked and any(a.item is f.item and _fold(f.source_quote)[0].strip(" .!?؟")
-                               in _fold(a.source_quote)[0] for a in answers):
+        reason = None
+        if not f.asked:
+            if any(a.item is f.item and within(f, a) for a in answers):
+                reason = "answer.duplicate"
+            elif any(a.item in questions.OPEN and a.item is not f.item and within(f, a)
+                     and not verifier.describes_pain(f.source_quote) for a in answers):
+                reason = "answer.question_wins"
+        if reason:
             dropped.append(Dropped({"item": f.item.value, "presence": f.presence.value,
-                                    "quote": f.source_quote}, "answer.duplicate"))
+                                    "quote": f.source_quote}, reason))
             continue
         kept.append(f)
     return tuple(kept), tuple(dropped)

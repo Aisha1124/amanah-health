@@ -197,7 +197,12 @@ that's fine", "sometimes") were not understood at all. Now:
   reported), then, for a question about pain, by a pain word. The painkiller
   question takes a lone yes or no ("no": she has not taken any), or a reply
   about taking, trying or whether it helped. "How long" and "how old" need a
-  time, an age or a number. A model may propose a different presence, but
+  duration or an age, and since 36 the question wins when her words have
+  one, even if they also name a symptom: "since my period start 14 year age"
+  is a duration. A symptom named only in passing inside that answer is not
+  a second finding (`answer.question_wins`). Pain she describes is
+  ("since I was 14, and my periods are agony"). A frequency is not a
+  duration, so "My periods hurt every month" is still period pain. A model may propose a different presence, but
   where her words are read, theirs stands (`answer.presence`).
 - **The question supplies the topic, for the item asked and only that one.**
   "Yes, it hurts deep inside" never names sex, and `on_item` would drop it.
