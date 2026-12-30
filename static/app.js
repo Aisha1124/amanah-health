@@ -1772,7 +1772,10 @@ function loadFailed() {
 // Transient failures only: no connection at all, or the server not up yet
 // (502, 503, 504 while it wakes). A 4xx is an answer, not a hiccup.
 const transient = (err) => !err.status || [502, 503, 504].includes(err.status);
-const RETRY_DELAYS = [1000, 2000, 4000, 8000];   // ms: about 15 s in all, then give up
+// ms between attempts: backing off to a 9 s cap, 60 s of waiting in all,
+// to cover a free-tier spin-up (Render documents up to about a minute).
+// "Waking up" stays on screen the whole time.
+const RETRY_DELAYS = [1000, 2000, 4000, 8000, 9000, 9000, 9000, 9000, 9000];
 
 async function withRetry(fn) {
   for (let i = 0; ; i++) {

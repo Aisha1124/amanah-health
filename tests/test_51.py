@@ -47,8 +47,14 @@ class Retries(unittest.TestCase):
         self.assertIn('withRetry(() => api("GET", "/probes"))', JS)
 
     def test_a_few_times_with_a_short_backoff_and_only_when_transient(self):
-        delays = re.search(r"const RETRY_DELAYS = \[([^\]]+)\]", JS).group(1)
-        self.assertEqual([int(d) for d in delays.split(",")], [1000, 2000, 4000, 8000])
+        delays = [int(d) for d in
+                  re.search(r"const RETRY_DELAYS = \[([^\]]+)\]", JS).group(1).split(",")]
+        # 51a: about a minute in all, to cover a free-tier spin-up; each wait
+        # backs off, never longer than 10 s.
+        self.assertEqual(delays, sorted(delays))
+        self.assertLessEqual(max(delays), 10_000)
+        self.assertTrue(55_000 <= sum(delays) <= 65_000, sum(delays))
+        self.assertGreater(len(delays), 4)
         self.assertIn("const transient = (err) => !err.status || [502, 503, 504].includes(err.status);", JS)
         retry = JS[JS.index("async function withRetry"):]
         self.assertIn("if (i >= RETRY_DELAYS.length || !transient(err)) throw err;", retry[:400])
