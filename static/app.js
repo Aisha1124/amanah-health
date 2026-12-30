@@ -26,6 +26,12 @@ const STR = {
     mcpSummary: "This record is readable by a clinic system or another agent.",
     mcpLead: "Two MCP servers expose the record and the rubric over stdio.",
     mcpNote: "No update tool. No delete tool. A test proves neither exists.",
+    // The first load (51): a cold start on the free tier can take a while.
+    waking: "Waking up, this takes a moment on the free tier.",
+    wakingHead: "Waking up…",
+    loadFailed: "I couldn't load your record. If the server was asleep it may still be waking up: please reload the page in a minute.",
+    loadFailedShort: "Not loaded yet. Please reload the page in a minute.",
+    loadFailedHead: "Couldn't load the record yet.",
     // Problems, said to her in the conversation. Never a raw server string.
     errFailed: "Sorry, something went wrong on my side and I couldn't finish that. Please try again in a moment.",
     errBusy: "You've sent a lot in a short time. Please wait a minute, then try again.",
@@ -221,6 +227,11 @@ const STR = {
     mcpSummary: "هذا السجلّ قابل للقراءة من نظام عيادة أو من وكيل آخر.",
     mcpLead: "خادمان بروتوكول MCP يعرضان السجلّ والمعايير عبر stdio.",
     mcpNote: "لا توجد أداة للتعديل. لا توجد أداة للحذف. يثبت اختبارٌ أن أيًّا منهما غير موجود.",
+    waking: "جارٍ التشغيل، يستغرق هذا لحظات على الخطة المجانية.",
+    wakingHead: "جارٍ التشغيل…",
+    loadFailed: "لم أستطع تحميل سجلّكِ. إن كان الخادم نائمًا فقد يكون ما زال يستيقظ: أعيدي تحميل الصفحة بعد دقيقة.",
+    loadFailedShort: "لم يُحمَّل بعد. أعيدي تحميل الصفحة بعد دقيقة.",
+    loadFailedHead: "تعذّر تحميل السجلّ بعد.",
     errFailed: "عذرًا، حدث خطأ من جهتي ولم أستطع إكمال ذلك. حاولي مرة أخرى بعد قليل.",
     errBusy: "أرسلتِ الكثير في وقت قصير. انتظري دقيقة ثم حاولي مرة أخرى.",
     errCheck: "لم أستطع حفظ ذلك كما هو. راجعي ما أدخلتِه وحاولي مرة أخرى.",
@@ -495,6 +506,8 @@ function setLang(lang, chosen = false) {
   for (const node of document.querySelectorAll(".mcp-tools .ao")) node.textContent = T().appendOnlyTool;
   updateCounter();
   renderAll();
+  // Still waking: keep saying so, in the language just chosen.
+  if (!state.record && !state.thread.length) showLoading();
 }
 
 function renderAll() {
@@ -1696,7 +1709,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   // The six probes, and the rule each is expected to trigger, from GET /probes:
   // real text, posted to the same endpoint as her own words.
-  api("GET", "/probes").then(({ probes }) => {
+  $("probes").replaceChildren(el("p", { cls: "loading-note", text: T().waking }));
+  withRetry(() => api("GET", "/probes")).then(({ probes }) => {
     $("probes").replaceChildren(...probes.map((p) => {
       const b = el("button", { cls: "probe", attrs: { type: "button" } },
         el("span", { cls: "probe-text", text: p.text, dir: "auto" }),
@@ -1705,7 +1719,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       b.addEventListener("click", () => { clearContext(); $("narrative").value = p.text; updateCounter(); send(p.text); });
       return b;
     }));
-  }).catch((err) => sayError(err));
+  }).catch(() => {
+    // Said once, in the conversation, if the record failed too; here only a note.
+    $("probes").replaceChildren(el("p", { cls: "loading-note", text: T().loadFailedShort }));
+  });
   const panel = $("instrument");
   if (!reduced) {
     panel.addEventListener("pointermove", (e) => {
@@ -1715,13 +1732,55 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
   setLang("en");
+  // A cold start on the free tier can take a while: never an empty page.
+  showLoading();
   try {
-    await refresh();
+    await withRetry(refresh);
     // A record she has written to already carries her language.
     if (state.record.findings.length) state.lang = state.plan.language || "en";
     state.thread.push({ who: "agent", intro: true });
     aboutOrAsk();
     await openingStages();
     setLang(state.lang);
-  } catch (err) { sayError(err); }
+  } catch (err) {
+    // Still nothing after the retries: say so plainly, in the conversation.
+    loadFailed();
+  }
 });
+
+// --- the first load -------------------------------------------------------
+// The page's shell arrives before its data. Until the record has loaded,
+// the headline, the conversation and the brief say so, instead of
+// rendering empty; the first fetches are retried while the server wakes.
+
+function showLoading() {
+  const t = T();
+  $("headline").textContent = t.wakingHead;
+  $("thread").replaceChildren(el("li", { cls: "msg agent thinking", attrs: { "aria-busy": "true" } },
+    el("span", { cls: "thinking-dot", attrs: { "aria-hidden": "true" } }), el("span", { text: t.waking })));
+  $("brief-body").replaceChildren(el("p", { cls: "loading-note", text: t.waking }));
+}
+
+function loadFailed() {
+  const t = T();
+  $("headline").textContent = t.loadFailedHead;
+  $("brief-body").replaceChildren(el("p", { cls: "loading-note", text: t.loadFailedShort }));
+  state.thread = [{ who: "agent", ack: "loadFailed", problem: true }];
+  renderThread();
+}
+
+// Transient failures only: no connection at all, or the server not up yet
+// (502, 503, 504 while it wakes). A 4xx is an answer, not a hiccup.
+const transient = (err) => !err.status || [502, 503, 504].includes(err.status);
+const RETRY_DELAYS = [1000, 2000, 4000, 8000];   // ms: about 15 s in all, then give up
+
+async function withRetry(fn) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (i >= RETRY_DELAYS.length || !transient(err)) throw err;
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS[i]));
+    }
+  }
+}
