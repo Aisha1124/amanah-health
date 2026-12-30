@@ -44,6 +44,7 @@ const STR = {
     waitUntil: (d) => `wait until ${d}`, undated: (n) => `${n} report${n === 1 ? "" : "s"}, date not given`,
     // states
     reported: "reported", denied: "denied", not_mentioned: "not mentioned", not_asked: "not asked",
+    cycle: { cyclical: "cyclical", non_cyclical: "not cyclical", unclear: "unclear" },
     tally131: (t) => `${t.reported} reported · ${t.denied} denied · ${t.not_mentioned} not mentioned${t.not_asked ? ` · ${t.not_asked} not asked` : ""}`,
     family132: "family history:",
     // the thread
@@ -60,6 +61,9 @@ const STR = {
     // stages
     stage: { guard: "guard", extract: "extract", enforce: "enforce", store: "store", plan: "plan", verify: "verify", render: "render" },
     verdict: { allowed: "allowed", refused: "refused", report: "report", urgent: "urgent" },
+    category: { urgent: "urgent", diagnosis: "diagnosis", staging: "staging", treatment: "treatment" },
+    tokens: (n) => `${n} tokens`, inSection: (r, s) => `${r} in ${s}`,
+    readOnly: "read-only", appendOnlyTool: "append-only",
     rules: "rules", model: "model", notRunning: "not running", quarantined: "quarantined: unquotable",
     toEncounters: (who) => `→ encounters · ${who}`,
     addedBlock: "guards disagree: the model ADDED a block (it may only add)",
@@ -94,6 +98,7 @@ const STR = {
              imaging: ["imaged", "not imaged", "imaging not recorded"],
              referred: ["referred", "not referred", "referral not recorded"] },
     labels: {},
+    source: null,   // the API's own wording: rec.guideline.source
   },
   ar: {
     brand: "أمانة", brandSub: "صحة", topLabel: "NICE NG73 · سجلّ يُضاف إليه فقط",
@@ -116,6 +121,7 @@ const STR = {
     today: "اليوم", appointment: "الموعد", predicted: "الدورة المتوقعة",
     waitUntil: (d) => `انتظار حتى ${d}`, undated: (n) => `${n} ${n === 1 ? "تقرير" : "تقارير"}، دون تاريخ`,
     reported: "مُبلَّغ عنه", denied: "نفته", not_mentioned: "لم يُذكر", not_asked: "لم يُسأل",
+    cycle: { cyclical: "دوري", non_cyclical: "غير دوري", unclear: "غير واضح" },
     tally131: (t) => `${t.reported} مُبلَّغ · ${t.denied} منفي · ${t.not_mentioned} لم يُذكر${t.not_asked ? ` · ${t.not_asked} لم يُسأل` : ""}`,
     family132: "التاريخ العائلي:",
     you: "أنتِ", agent: "أمانة",
@@ -130,6 +136,9 @@ const STR = {
     ackPreference: "حسنًا، سيُذكر ذلك في ملخّصكِ.",
     stage: { guard: "الحارس", extract: "الاستخراج", enforce: "الإنفاذ", store: "الحفظ", plan: "الخطة", verify: "المراجعة", render: "العرض" },
     verdict: { allowed: "مسموح", refused: "مرفوض", report: "إفادة", urgent: "عاجل" },
+    category: { urgent: "عاجل", diagnosis: "سؤال تشخيص", staging: "سؤال مرحلة", treatment: "سؤال علاج" },
+    tokens: (n) => `${n} رمز`, inSection: (r, s) => `${r} في ${s}`,
+    readOnly: "قراءة فقط", appendOnlyTool: "إضافة فقط",
     rules: "القواعد", model: "النموذج", notRunning: "غير مُشغَّل", quarantined: "معزول: لا يُقتبس",
     toEncounters: (who) => `← المواعيد · ${who}`,
     addedBlock: "اختلف الحارسان: النموذج أضاف منعًا (يمكنه الإضافة فقط)",
@@ -173,6 +182,8 @@ const STR = {
       symptom_duration: "مدة الأعراض", age_at_onset: "العمر عند بدء الأعراض",
       movement_posture_pain: "ألم مع الحركة أو الوضعية", orgasm_pain: "ألم أثناء النشوة أو بعدها",
     },
+    // The guideline by its identifier, NG73; its English title is not repeated.
+    source: "إرشادات NICE NG73، التوصيتان 1.3.1 و1.3.2. نُشرت في سبتمبر 2017، وآخر تحديث في نوفمبر 2024.",
   },
 };
 
@@ -242,6 +253,8 @@ function setLang(lang, chosen = false) {
   for (const node of document.querySelectorAll("[data-i18n]")) {
     node.textContent = T()[node.dataset.i18n];
   }
+  for (const node of document.querySelectorAll(".mcp-tools .ro")) node.textContent = T().readOnly;
+  for (const node of document.querySelectorAll(".mcp-tools .ao")) node.textContent = T().appendOnlyTool;
   updateCounter();
   renderAll();
 }
@@ -265,7 +278,7 @@ function showMode() {
   $("mode-line").textContent = T().rulesOnly;
   $("mode-line").hidden = live || !state.record;
   $("promise-model").hidden = !live;
-  $("cost-line").textContent = `${state.tokens.toLocaleString()} tokens · $${state.usd.toFixed(6)}`;
+  $("cost-line").textContent = `${T().tokens(state.tokens.toLocaleString())} · $${state.usd.toFixed(6)}`;
   $("cost-line").hidden = !live || state.tokens === 0;
 }
 
@@ -396,7 +409,7 @@ function renderBrief(rec) {
         for (const f of said) {
           item.append(el("p", { cls: `quote ${f.presence === "denied" ? "denied" : ""}`, dir: "auto" },
             document.createTextNode(`“${f.quote}”`),
-            el("span", { cls: "meta", text: `${t[f.presence]}${f.cycle_relation !== "unclear" ? " · " + f.cycle_relation : ""}` })));
+            el("span", { cls: "meta", text: `${t[f.presence]}${f.cycle_relation !== "unclear" ? " · " + t.cycle[f.cycle_relation] : ""}` })));
         }
       } else if (c.presence === "not_asked") {
         // A choice she made is not silence: said in the system's own words.
@@ -428,7 +441,8 @@ function renderBrief(rec) {
     }
     body.append(list);
   }
-  body.append(el("p", { cls: "source", text: rec.guideline.source, dir: "ltr", lang: "en" }));
+  body.append(t.source ? el("p", { cls: "source", text: t.source })
+                       : el("p", { cls: "source", text: rec.guideline.source, dir: "ltr", lang: "en" }));
 }
 
 async function downloadBrief() {
@@ -552,7 +566,7 @@ function silentStages() {
 function verdictPill(v, ran) {
   if (!ran) return pill(T().notRunning);
   if (!v) return pill(T().verdict.allowed, "mint");
-  return pill(`${v.category} · ${v.rule}`, "coral");
+  return pill(`${T().category[v.category] || v.category} · ${v.rule}`, "coral");
 }
 
 function guardBody(stage) {
@@ -658,7 +672,7 @@ function verifyBody(stage) {
   const t = T();
   const out = [el("p", { cls: "mono note", text: t.scan1(stage.scan) }),
                el("p", { cls: "mono note", text: t.scan2(stage.scan) })];
-  for (const p of stage.problems) out.push(el("p", { cls: "reason", text: `${p.reason} in ${p.section}`, dir: "ltr" }));
+  for (const p of stage.problems) out.push(el("p", { cls: "reason", text: t.inSection(p.reason, p.section) }));
   return out;
 }
 

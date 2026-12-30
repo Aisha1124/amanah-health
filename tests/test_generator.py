@@ -103,6 +103,25 @@ class OneSymptomOneCriterion(unittest.TestCase):
                                       "worse on my period")}
         self.assertLessEqual({I.CHRONIC_PELVIC_PAIN, I.DYSMENORRHOEA}, got)
 
+    def test_persistence_marker_is_not_also_period_pain(self):
+        for text in ("Aches all the time, even between periods",
+                     "I get pain between periods",
+                     "it hurts even when I'm not on my period",
+                     "My pelvis hurts outside of my periods"):
+            with self.subTest(text=text):
+                got = {i for i, _ in items_of(text)}
+                self.assertIn(I.CHRONIC_PELVIC_PAIN, got)
+                self.assertNotIn(I.DYSMENORRHOEA, got)
+        result = generator.generate("Aches all the time, even between periods")
+        self.assertIn("1 of 6 reported", generator.render(result.brief))
+
+    def test_model_cannot_put_between_periods_on_period_pain(self):
+        text = "Aches all the time, even between periods"
+        fake = model_returning(cand("dysmenorrhoea", text))
+        result = generator.generate(text, model=fake)
+        self.assertNotIn(I.DYSMENORRHOEA, {f.item for f in result.brief.findings})
+        self.assertIn("1 of 6 reported", generator.render(result.brief))
+
     def test_model_cannot_put_cramps_on_chronic_pelvic_pain(self):
         fake = model_returning(cand("chronic_pelvic_pain", CRAMPS))
         result = generator.generate(CRAMPS, model=fake)

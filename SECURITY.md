@@ -134,6 +134,13 @@ extractor and every model candidate, so a model cannot get round it:
   period" says when the dyspareunia happens. It counts once, as deep
   dyspareunia, marked cyclical. The same applies to bowel and urinary
   symptoms, which NG73 already defines as period-related.
+- **A persistence marker is not period pain.** In "aches all the time,
+  even between periods", "between periods" says the pain persists outside
+  her period. That makes it chronic pelvic pain; the word "periods" inside
+  the marker does not also report period pain. It counts once, 1 of 6.
+  Pain that persists *and* is worse on her period ("all the time, worse on
+  my period") still counts both, because the period words are outside the
+  marker.
 
 A model that puts "the cramps are unbearable and I cannot go to work" on
 chronic pelvic pain is dropped as `quote.off_item`.

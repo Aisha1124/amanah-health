@@ -233,7 +233,9 @@ CUES: dict[TrackedItem, re.Pattern[str]] = {
 #                        is period pain, placing it is not enough: only
 #                        persistence makes it chronic pelvic pain as well.
 #   dysmenorrhoea        a period word, or a cramp word together with a
-#                        cycle signal or a daily-life signal.
+#                        cycle signal or a daily-life signal. A period word
+#                        inside a persistence marker ("between periods")
+#                        does not count: it is chronic pelvic pain only.
 
 _CLAUSE_GAP = r"[^.?!؟\n]{0,30}?"
 
@@ -296,6 +298,10 @@ DAILY_LIFE = re.compile(
 
 
 def _period_pain(norm: str) -> bool:
+    # A persistence marker ("between periods", "even when I'm not on my
+    # period") establishes chronic pelvic pain; its period word is not
+    # period pain. Same rule as cramps: one symptom, one item.
+    norm = PERSISTENT.sub(" ", norm)
     if any(CUES[i].search(norm) for i in _TIMED_BY_CYCLE):
         norm = _CYCLE_QUALIFIER.sub(" ", norm)  # the timing belongs to that symptom
     return bool(CUES[I.DYSMENORRHOEA].search(norm)) or (

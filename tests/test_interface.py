@@ -84,6 +84,54 @@ class McpPanel(unittest.TestCase):
         self.assertIn('data-i18n="mcpNote"', HTML)
 
 
+class ArabicChrome(unittest.TestCase):
+    """The Arabic path has no English words of its own. Identifiers stay in
+    Latin: the guideline (NICE NG73), the protocol (MCP, stdio), the model
+    provider (OpenAI). Rule ids and item ids come from the API, not here."""
+
+    IDENTIFIERS = {"NICE", "NG73", "MCP", "stdio", "OpenAI"}
+    AR = JS[JS.index("\n  ar: {"):JS.index("\n};", JS.index("\n  ar: {"))]
+
+    def strings(self):
+        """Every string literal; each ${...} (nested literals and all) is one gap."""
+        text, depth, out = self.AR, 0, []
+        i = 0
+        while i < len(text):
+            if text.startswith("${", i):
+                depth += 1
+                i += 2
+                continue
+            if depth and text[i] == "{":
+                depth += 1
+            elif depth and text[i] == "}":
+                depth -= 1
+                out.append(" ")
+                i += 1
+                continue
+            if not depth:
+                out.append(text[i])
+            i += 1
+        for literal in re.findall(r'"((?:[^"\\\n]|\\.)*)"|`([^`]*)`', "".join(out)):
+            yield literal[0] or literal[1]
+
+    def test_every_arabic_string_is_arabic_or_an_identifier(self):
+        for text in self.strings():
+            with self.subTest(text=text):
+                self.assertLessEqual(set(re.findall(r"[A-Za-z]+\w*", text)), self.IDENTIFIERS)
+
+    def test_arabic_has_every_key_english_has(self):
+        en = JS[JS.index("\n  en: {"):JS.index("\n  ar: {")]
+        keys = lambda block: set(re.findall(r"^\s{4}(\w+):|[{,]\s(\w+):", block, re.M))
+        flat = lambda pairs: {a or b for a, b in pairs} - {""}
+        self.assertLessEqual(flat(keys(en)) - {"source"}, flat(keys(self.AR)))
+
+    def test_the_brief_translates_cyclicity_and_the_source(self):
+        self.assertNotIn('" · " + f.cycle_relation', JS)
+        self.assertIn('" · " + t.cycle[f.cycle_relation]', JS)
+        self.assertIn('cycle: { cyclical: "دوري", non_cyclical: "غير دوري", unclear: "غير واضح" }', JS)
+        self.assertIn("t.source ?", JS)
+
+
 class SampleRecord(unittest.TestCase):
     def test_label_only_when_the_record_is_the_sample(self):
         self.assertIn("Sample record — synthetic, for demonstration", JS)
