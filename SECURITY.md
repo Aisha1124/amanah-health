@@ -295,6 +295,17 @@ pipeline itself is `run_pipeline.pipeline()`. Controls:
   start if it contains `*`. Same-origin needs no entry: the frontend is
   served from `static/` by the same server.
 - Secrets come from the environment only; `.env` is never read here.
+- **Demo mode, one record per visitor.** With no `AMANAH_DB` configured,
+  each browser gets its own record, named by an unguessable token
+  (`secrets.token_urlsafe`) in a cookie that is `HttpOnly`,
+  `SameSite=Strict` and, behind HTTPS (`X-Forwarded-Proto`), `Secure`. A
+  first visit gets a fresh copy of the synthetic sample; an unknown or
+  forged token gets a fresh sample too, never anyone else's record. `POST
+  /record/new` (rate-limited like `/narrative`) starts a new, empty record
+  for that browser and deletes nothing: the old file is left exactly as it
+  was. Past 500 visitors the oldest tokens are forgotten, their files left
+  on disk. With `AMANAH_DB` set, there are no cookies and `POST
+  /record/new` is refused (409): a real record is never switched.
 - Every response: `nosniff`, `Referrer-Policy: no-referrer`,
   `X-Frame-Options: DENY`, CSP `default-src 'self'`; API responses are
   `no-store`. Static paths cannot escape `static/`.

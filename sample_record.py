@@ -3,13 +3,13 @@
     python api.py        (with no AMANAH_DB) serves a fresh copy of this
 
 Dates are relative to today, so the journey always reads the same way:
-two past visits where she raised period pain and was not examined, a
-booked appointment three weeks out, and two period starts 28 days apart
-(so her next period is predicted before that appointment). No findings
-are seeded: every finding on the page comes from what is typed.
+three past visits where she raised period pain, was not examined and was
+sent away, a booked appointment three weeks out, and two period starts 28
+days apart (so her next period is predicted before that appointment). No
+findings are seeded: every finding on the page comes from what is typed.
 
 The API marks every /record built from this as "sample": true, and the
-page labels it "Sample record — synthetic, for demonstration".
+page labels it "Sample record — a woman already dismissed three times".
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ import store
 VISITS = (
     (300, "GP (Dr A)", "period pain that stops me going to work",
      "told it was normal"),
+    (200, "Walk-in clinic", "periods so painful I was sick",
+     "told it was just stress"),
     (120, "GP (Dr B)", "pain every month, worse each time",
      "given tablets and told to come back if it gets worse"),
 )

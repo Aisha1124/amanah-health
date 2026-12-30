@@ -2,9 +2,10 @@
 
     python api.py [--host 127.0.0.1] [--port 8000]
 
-With AMANAH_DB unset, it serves a fresh SYNTHETIC sample record
-(sample_record.py) in a temporary file, and every /record says
-"sample": true so the page labels it. Set AMANAH_DB for a real record.
+With AMANAH_DB unset, it is a demo: every visitor gets a record of their
+own, kept by a cookie, starting as a fresh copy of the SYNTHETIC sample
+record (sample_record.py) in a temporary folder; /record says "sample": true
+so the page labels it. Set AMANAH_DB for a real record.
 
   POST /narrative   the full pipeline; every stage with its rule names,
                     kept and dropped candidates with reasons, the plan, the brief;
@@ -16,6 +17,8 @@ With AMANAH_DB unset, it serves a fresh SYNTHETIC sample record
   GET  /plan        the planner's decision for today
   GET  /brief       the rendered brief
   GET  /probes      the six "Try to break it" probes, each with its expected rule
+  POST /record/new  demo only: start a new, empty record for this visitor;
+                    nothing is deleted (409 when a record is configured)
   /                 the static frontend (static/), same origin, one deploy
 
 Configuration, from the environment only (no .env file is read here):
@@ -34,15 +37,20 @@ narrative, her quotes or an encounter's text.
 from __future__ import annotations
 
 import argparse
+import contextvars
 import json
 import logging
 import mimetypes
 import os
+import re
+import secrets
+import sqlite3
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from contextlib import closing
 from datetime import date
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -198,7 +206,7 @@ def encounter_in(body: dict) -> dict:
 
 def post_narrative(body: dict) -> dict:
     args = narrative_in(body)
-    with _NARRATIVE_LOCK, closing(store.connect()) as conn:
+    with _NARRATIVE_LOCK, closing(_connect()) as conn:
         result = run_pipeline.pipeline(args["narrative"], conn, date.today(),
                                        args["appointment"],
                                        use_default_model=args["use_model"],
@@ -208,14 +216,15 @@ def post_narrative(body: dict) -> dict:
 
 
 def get_record(_: dict) -> dict:
-    with closing(store.connect()) as conn:
-        return {**views.record(conn, date.today(), sample=SAMPLE[0]),
+    with closing(_connect()) as conn:
+        return {**views.record(conn, date.today(), sample=_is_sample()),
+                "demo": demo_mode(),   # each visitor has their own record
                 "model_available": extract.default_model() is not None}  # never the key
 
 
 def post_encounter(body: dict) -> dict:
     a = encounter_in(body)
-    with closing(store.connect()) as conn:
+    with closing(_connect()) as conn:
         row = store.add_encounter(conn, a["date"], a["clinician"], a["raised"],
                                   a["outcome"], a["examined"], a["imaging"], a["referred"])
     log.info("encounter stored id=%d date_given=%s", row, a["date"] is not None)
@@ -232,7 +241,7 @@ def post_consent(body: dict) -> dict:
                                    f"for topic {store.SENSITIVE}"))
     if problems:
         raise Invalid(problems)
-    with closing(store.connect()) as conn:
+    with closing(_connect()) as conn:
         row = store.set_consent(conn, topic, choice)
     log.info("consent stored id=%d topic=%s choice=%s", row, topic, choice)
     return {"stored": True, "id": row, "topic": topic, "choice": choice}
@@ -245,14 +254,14 @@ def post_preference(body: dict) -> dict:
         problems.append(("female_clinician", "must be true or false"))
     if problems:
         raise Invalid(problems)
-    with closing(store.connect()) as conn:
+    with closing(_connect()) as conn:
         row = store.set_female_clinician_preference(conn, body["female_clinician"])
     log.info("preference stored id=%d female_clinician=%s", row, body["female_clinician"])
     return {"stored": True, "id": row, "female_clinician": body["female_clinician"]}
 
 
 def get_plan(_: dict) -> dict:
-    with closing(store.connect()) as conn:
+    with closing(_connect()) as conn:
         decision = agent.decide(agent.observe(conn, date.today()))
     log.info("plan action=%s rule=%s", decision.action.value, decision.rule)
     return views.decision(decision)
@@ -263,7 +272,7 @@ def get_probes(_: dict) -> dict:
 
 
 def get_brief(_: dict) -> dict:
-    with closing(store.connect()) as conn:
+    with closing(_connect()) as conn:
         return {"brief": generator.render(store.brief(conn), conn, as_of=date.today())}
 
 
@@ -358,10 +367,10 @@ def make_handler(origins: list[str], limiter: RateLimiter):
                 return self._error(413, f"request body over {MAX_BODY_BYTES} bytes",
                                    extra={"Connection": "close"})
             raw = self.rfile.read(int(size))  # at most 64 KB, read even if refused
-            if path == "/narrative":
+            if path in ("/narrative", "/record/new"):
                 wait = limiter.retry_after(self.client_address[0])
                 if wait:
-                    log.warning("rate_limited path=/narrative retry_after=%d", wait)
+                    log.warning("rate_limited path=%s retry_after=%d", path, wait)
                     return self._error(429, "too many requests",
                                        extra={"Retry-After": str(wait)})
             try:
@@ -385,16 +394,34 @@ def make_handler(origins: list[str], limiter: RateLimiter):
 
         def _route(self, handler, body: dict) -> None:
             run_pipeline.LAST_STAGE[0] = "start"
+            current = None
             try:
-                self._send(200, handler(body))
+                if demo_mode():
+                    current = _CURRENT.set(_visitor(self.headers.get("Cookie")))
+                payload = handler(body)
+                token = _ISSUED.get()
+                self._send(200, payload, extra=self._cookie(token) if token else None)
             except Invalid as e:  # never echo the submitted text
                 self._error(422, "invalid request", body={"detail": [
                     {"field": f, "problem": p} for f, p in e.problems]})
+            except Conflict as e:
+                self._error(409, str(e))
             except Exception as e:
                 log.error("failed path=%s stage=%s error=%s", self.path,
                           run_pipeline.LAST_STAGE[0], type(e).__name__)
                 self._error(500, "internal error",
                             body={"stage": run_pipeline.LAST_STAGE[0]})
+            finally:
+                if current is not None:
+                    _CURRENT.reset(current)
+                _ISSUED.set(None)
+
+        def _cookie(self, token: str) -> dict:
+            """The visitor's record token: script cannot read it, other sites
+            cannot send it, and over HTTPS it never travels in the clear."""
+            secure = self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+            return {"Set-Cookie": f"{COOKIE}={token}; Path=/; Max-Age={COOKIE_MAX_AGE}; "
+                                  f"HttpOnly; SameSite=Strict" + ("; Secure" if secure else "")}
 
         def _static(self, path: str) -> None:
             if path == "/favicon.ico":  # browsers ask; the page has no icon
@@ -416,15 +443,116 @@ def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServe
 
 
 def use_sample_record() -> str:
-    """Point AMANAH_DB at a fresh synthetic sample record in a temp file."""
+    """Demo mode: point AMANAH_DB at a fresh synthetic sample record in a temp
+    file, and give every visitor a record of their own beside it (see below)."""
     import tempfile
-    path = os.path.join(tempfile.mkdtemp(prefix="amanah-sample-"), "sample.db")
+    folder = tempfile.mkdtemp(prefix="amanah-sample-")
+    path = os.path.join(folder, "sample.db")
     with closing(store.connect(path)) as conn:
         sample_record.seed(conn)
     os.environ["AMANAH_DB"] = path
     SAMPLE[0] = True
+    with _DEMO_LOCK:
+        _DEMO_DIR[0] = folder
+        _DEMO.clear()
     log.info("serving the SYNTHETIC sample record (set AMANAH_DB for a real one)")
     return path
+
+
+# --- demo mode: one record per visitor ---------------------------------------
+# Only when no record is configured (AMANAH_DB unset at startup). Each browser
+# has its own record, named by an unguessable token in an HttpOnly cookie: a
+# fresh copy of the sample on its first visit, and a new EMPTY record when it
+# asks for one (POST /record/new). Nobody's click changes anyone else's page.
+# Starting a new record deletes nothing: the old file stays exactly as it was;
+# this browser's cookie just names the new one. Past MAX_DEMO_RECORDS the
+# oldest tokens are forgotten (their files are left on disk, never removed).
+# With a configured record, none of this runs and POST /record/new is refused.
+
+COOKIE = "amanah_record"
+COOKIE_MAX_AGE = 7 * 24 * 3600
+MAX_DEMO_RECORDS = 500
+_DEMO_DIR: list[str | None] = [None]
+_DEMO: "OrderedDict[str, tuple[str, bool]]" = OrderedDict()  # token -> (path, sample)
+_DEMO_LOCK = threading.Lock()
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{20,64}")
+# The record this request reads and writes, and a token to hand back, if new.
+_CURRENT: contextvars.ContextVar[tuple[str, bool] | None] = contextvars.ContextVar(
+    "amanah_record", default=None)
+_ISSUED: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "amanah_issued", default=None)
+
+
+class Conflict(Exception):
+    """The request is valid but cannot apply to this server (409)."""
+
+
+def demo_mode() -> bool:
+    return SAMPLE[0] and _DEMO_DIR[0] is not None
+
+
+def _new_demo_record(sample: bool) -> str:
+    """A new record file for one visitor; returns its token."""
+    token = secrets.token_urlsafe(24)
+    path = os.path.join(_DEMO_DIR[0], f"visitor-{secrets.token_hex(8)}.db")
+    with closing(store.connect(path)) as conn:
+        if sample:
+            sample_record.seed(conn)
+    with _DEMO_LOCK:
+        _DEMO[token] = (path, sample)
+        while len(_DEMO) > MAX_DEMO_RECORDS:
+            _DEMO.popitem(last=False)   # forgotten, not deleted
+    return token
+
+
+def _visitor(cookie_header: str | None) -> tuple[str, bool]:
+    """This visitor's record: by cookie, else a new copy of the sample."""
+    token = None
+    if cookie_header:
+        jar = SimpleCookie()
+        try:
+            jar.load(cookie_header)
+        except Exception:
+            jar = SimpleCookie()
+        if COOKIE in jar and _TOKEN.fullmatch(jar[COOKIE].value):
+            token = jar[COOKIE].value
+    with _DEMO_LOCK:
+        if token in _DEMO:
+            _DEMO.move_to_end(token)
+            return _DEMO[token]
+    token = _new_demo_record(sample=True)  # unknown or forged: never another's
+    _ISSUED.set(token)
+    return _DEMO[token]
+
+
+def _connect() -> sqlite3.Connection:
+    """The record for this request: the visitor's in demo mode, else AMANAH_DB."""
+    current = _CURRENT.get()
+    return store.connect(current[0] if current else None)
+
+
+def _is_sample() -> bool:
+    current = _CURRENT.get()
+    return current[1] if current else SAMPLE[0]
+
+
+def post_record_new(body: dict) -> dict:
+    """Start a new, empty record for this visitor. Deletes nothing."""
+    problems: list = []
+    _only(body, set(), problems)
+    if problems:
+        raise Invalid(problems)
+    if not demo_mode():
+        raise Conflict("a configured record is being served (AMANAH_DB); "
+                       "a new record can only be started in the demo")
+    token = _new_demo_record(sample=False)
+    _ISSUED.set(token)
+    _CURRENT.set(_DEMO[token])
+    log.info("new empty demo record started")
+    return {"started": True, "sample": False}
+
+
+ROUTES[("POST", "/record/new")] = post_record_new
 
 
 def main(argv: list[str] | None = None) -> None:

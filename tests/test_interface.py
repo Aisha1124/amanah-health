@@ -196,7 +196,7 @@ class Walkthrough(unittest.TestCase):
 
 class SampleRecord(unittest.TestCase):
     def test_label_only_when_the_record_is_the_sample(self):
-        self.assertIn("Sample record — synthetic, for demonstration", JS)
+        self.assertIn("Sample record — a woman already dismissed three times", JS)
         self.assertIn('data-i18n="sampleLabel"', HTML)
         self.assertIn('$("sample-label").hidden = !rec.sample', JS)
         with tempfile.TemporaryDirectory() as tmp:

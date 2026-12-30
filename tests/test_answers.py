@@ -285,7 +285,7 @@ class TheSampleRebuildsItselfOnBoot(unittest.TestCase):
                     rec = views.record(conn, date.today(), sample=True)
             finally:
                 api.SAMPLE[0] = saved
-        self.assertEqual(len(encounters), 3)
+        self.assertEqual(len(encounters), 4)   # three dismissals and the booked one
         self.assertEqual([e.clinician for e in encounters],
                          [v[1] for v in sample_record.VISITS] + ["GP"])
         self.assertEqual(len(rec["period_starts"]), 2)

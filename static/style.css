@@ -72,7 +72,13 @@ button { font: inherit; cursor: pointer; }
 
 /* --- journey --- */
 .journey { padding: 44px clamp(16px, 3vw, 40px) 8px; max-width: 1320px; margin: 0 auto; }
-.sample-label { margin: 0 0 14px; font-size: 11.5px; color: var(--dim); letter-spacing: .02em; }
+.sample-label { margin: 0; font-size: 11.5px; color: var(--dim); letter-spacing: .02em; }
+.record-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 14px; }
+.new-record { padding: 5px 12px; border-radius: 99px; font-size: 12.5px; color: var(--mint);
+              background: transparent; border: 1px solid rgba(79, 224, 181, .45);
+              transition: border-color 420ms var(--ease), box-shadow 420ms var(--ease); }
+.new-record:hover { border-color: var(--mint); box-shadow: 0 0 0 1px rgba(79, 224, 181, .25); }
+.new-record:disabled { opacity: .55; cursor: progress; }
 .headline { margin: 0 0 30px; font: 400 clamp(30px, 4.2vw, 46px)/1.12 var(--serif);
             max-width: 22ch; letter-spacing: -.005em; }
 .headline .damning { color: var(--coral); }
