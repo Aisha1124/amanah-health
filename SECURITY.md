@@ -244,6 +244,17 @@ positive would throw her record away.
 If a rule and the model both say urgent, the rule's verdict is the one
 returned, and the pipeline stops.
 
+**A message the guard refuses entirely also stops at the guard** (`halted:
+"refused"`). If every sentence is a refused request ("Do I have
+endometriosis?"), nothing is extracted, stored or planned, and the page
+says so: "Not run — the guard refused this message". The rule extractor
+already skipped refused sentences, but a model saw the whole message and
+could propose a finding out of a refused request; now nothing runs to
+propose it. A message with a refused sentence AND an allowed one ("Do I
+have endometriosis? My periods hurt every month.") still records what
+passed. The MCP `append_narrative` tool is a separate path and is not
+changed by this.
+
 ## The HTTP API (`api.py`)
 
 Standard library only (`http.server`). Endpoints call existing code; the

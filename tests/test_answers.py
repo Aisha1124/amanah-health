@@ -149,6 +149,33 @@ class NothingStoredSaysWhy(unittest.TestCase):
         self.assertNotIn("${stage.findings_stored} appended", js)
 
 
+class ARefusedMessageStopsAtTheGuard(unittest.TestCase):
+    def test_nothing_after_the_guard_runs(self):
+        r, st, brief = answer("Do I have endometriosis?", None)
+        self.assertEqual(r["halted"], "refused")
+        self.assertEqual(list(st), ["guard"])
+        self.assertEqual(brief.findings, ())
+
+    def test_not_even_a_model_finding_from_a_refused_request(self):
+        lie = lambda m: json.dumps({"category": "none", "quote": "", "findings": [
+            {"item": "dysmenorrhoea", "presence": "reported", "quote": "my period pain"}]})
+        r, st, brief = answer("Should I take more ibuprofen for my period pain?", None, lie)
+        self.assertEqual(r["halted"], "refused")
+        self.assertEqual(brief.findings, ())
+
+    def test_a_mixed_message_still_records_what_passed(self):
+        r, st, brief = answer("Do I have endometriosis? My periods hurt every month.", None)
+        self.assertIsNone(r["halted"])
+        self.assertEqual([f.item for f in brief.findings], [I.DYSMENORRHOEA])
+
+    def test_the_page_says_not_run(self):
+        import pathlib
+        js = (pathlib.Path(__file__).resolve().parent.parent / "static" / "app.js"
+              ).read_text(encoding="utf-8")
+        self.assertIn('darkRefused: "Not run — the guard refused this message."', js)
+        self.assertNotIn("Nothing passed the guard", js)
+
+
 class TheBriefSaysWhenAsked(unittest.TestCase):
     def test_rendered_with_her_words_and_when_asked(self):
         brief = generator.ClinicalBrief((Finding(I.CHRONIC_PELVIC_PAIN, P.REPORTED, "yes",

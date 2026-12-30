@@ -93,7 +93,7 @@ const STR = {
     scan1: (s) => `${s.forbidden_terms} forbidden terms · ${s.system_segments_scanned} system segments scanned · ${s.forbidden_found} found`,
     scan2: (s) => `${s.quoted_segments_not_scanned} quoted segments not scanned (her words, attributed clinicians) · ${s.guideline_references_exempt} guideline references exempt`,
     briefReady: "Brief ready", briefReadyEmpty: "Brief ready: the record is empty",
-    darkHalted: "Stopped at the guard: nothing stored, nothing planned.", darkRefused: "Nothing passed the guard.",
+    darkHalted: "Stopped at the guard: nothing stored, nothing planned.", darkRefused: "Not run — the guard refused this message.",
     // the brief
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "Supplementary, not NICE criteria" },
     notMentionedItem: (label) => `${label}: not mentioned`,
@@ -175,7 +175,7 @@ const STR = {
     scan1: (s) => `${s.forbidden_terms} مصطلحًا محظورًا · ${s.system_segments_scanned} مقطعًا من نص النظام فُحص · ${s.forbidden_found} وُجد`,
     scan2: (s) => `${s.quoted_segments_not_scanned} مقطعًا مقتبسًا لم يُفحص (كلماتها، وأقوال الأطباء المنسوبة) · ${s.guideline_references_exempt} مرجعًا للإرشادات مُستثنى`,
     briefReady: "الملخّص جاهز", briefReadyEmpty: "الملخّص جاهز: السجلّ فارغ",
-    darkHalted: "توقّف عند الحارس: لم يُحفظ شيء، ولم يُخطَّط شيء.", darkRefused: "لم يمرّ شيء من الحارس.",
+    darkHalted: "توقّف عند الحارس: لم يُحفظ شيء، ولم يُخطَّط شيء.", darkRefused: "لم يُشغَّل — رفض الحارس هذه الرسالة.",
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "معايير إضافية، ليست من NICE" },
     notMentionedItem: (label) => `${label}: لم يُذكر`,
     notAskedItem: (label) => `${label}: لم يُسأل.`, notAskedWhy: "لم يُطرح عليها هذا السؤال (اختارت ألا تُسأل).",
@@ -725,7 +725,7 @@ function renderStages(result, animate = true) {
   const passed = guard && guard.sentences.some((s) => s.verdict === "allowed" || s.verdict === "report"
                                                   || (s.verdict === "urgent" && s.model_only));
   const darkFrom = result.halted || !passed ? 1 : 99;
-  const darkNote = result.halted ? t.darkHalted : t.darkRefused;
+  const darkNote = result.halted === "guard" ? t.darkHalted : t.darkRefused;
   items.forEach((li, i) => {
     const stage = result.stages.find((s) => s.name === STAGES[i]);
     const show = () => {

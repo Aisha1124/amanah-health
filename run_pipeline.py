@@ -157,7 +157,9 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
     """guard -> extract -> enforce -> store -> plan -> verify -> render.
 
     Returns {"notice", "model", "stages": [...], "halted", "warned"}. A rule
-    urgent halts after the guard stage: nothing is stored or planned.
+    urgent halts after the guard stage (halted "guard"), and so does a
+    message every sentence of which is refused (halted "refused"): nothing
+    is extracted, stored or planned.
     `answering` is the item whose question (agent.QUESTIONS) she is answering.
     """
     narrative, notice = cap(safety.unwrap(narrative))
@@ -220,6 +222,12 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
             entry["verdict"] = "allowed"
         guard["sentences"].append(entry)
     end(guard)
+    if not any(s["verdict"] != "refused" for s in guard["sentences"]):
+        # Every sentence was refused. Nothing of the message passed the guard,
+        # so nothing of it is extracted, stored or planned from: no model may
+        # propose a finding out of a request the rules refused.
+        result["halted"] = "refused"
+        return finish()
 
     _begin(on_event, 2, "extract")
     from_model, from_rules, used_model = extract.propose_split(
@@ -416,9 +424,13 @@ def _stage_text(p: dict) -> list[str]:
 def run(narrative: str, conn: sqlite3.Connection, today: date,
         appointment: date | None = None, model: extract.Model | None = None,
         use_default_model: bool = True, out: Out = print) -> int:
-    """The whole pipeline, printed. Exit code: 0 brief, 2 rule-urgent stop."""
+    """The whole pipeline, printed. Exit code: 0 brief or refused, 2 rule-urgent stop."""
     result = pipeline(narrative, conn, today, appointment, model, use_default_model,
                       on_event=printer(out))
+    if result["halted"] == "refused":
+        out("\n  Not run: the guard refused this message. Nothing was extracted, "
+            "stored or planned.")
+        return 0
     if result["halted"]:
         return 2
     if result["warned"]:
