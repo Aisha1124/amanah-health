@@ -72,8 +72,8 @@
           <label for="appointment" class="appt-label" data-i18n="nextAppointment"></label>
           <input id="appointment" type="date">
           <span id="counter" class="mono counter"></span>
-          <p class="promise" data-i18n="promise"></p>
-          <p id="promise-model" class="promise model" data-i18n="promiseModel" hidden></p>
+          <!-- One quiet sentence; it says OpenAI only when the model is on. -->
+          <p id="promise" class="promise"></p>
         </div>
       </form>
       <!-- The seven stages: shown inside the agent's latest reply, under

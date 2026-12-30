@@ -435,7 +435,6 @@ button.ask:hover { border-color: rgba(79, 224, 181, .5); box-shadow: 0 0 0 1px r
 .context-clear { background: none; border: 0; color: var(--mint); font-size: 12px; }
 .appt-label { font-size: 12px; color: var(--dim); }
 .promise { margin: 10px 0 0; font: 300 13px/1.5 var(--sans); color: var(--dim); }
-.promise.model { color: var(--coral); }
 
 /* --- not asked: a choice, said in the system's own words --- */
 .brief-item .label.not-asked { color: var(--cream); }

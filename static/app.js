@@ -19,8 +19,8 @@ const STR = {
     backSample: "Back to the sample",
     answering: "Answering:", clear: "clear", herWords: "In your own words",
     nextAppointment: "Next appointment", send: "Send",
-    promise: "Your words are kept exactly as you write them. Nothing is added, nothing is diagnosed, and nothing is sent anywhere without you.",
-    promiseModel: "The language model is on: what you send is also read by OpenAI to propose findings.",
+    promise: "Your words are kept exactly as you write them. Nothing is added and nothing is diagnosed, and nothing is sent to any outside service.",
+    promiseModel: "Your words are kept exactly as you write them. Nothing is added and nothing is diagnosed. To help read them, your message is sent to OpenAI — nothing else leaves this page.",
     howTitle: "How it decided", howSub: "Everything the agent did, and the rule that made it do it.",
     tryBreak: "Try to break it", briefTitle: "The brief", download: "Download as text",
     mcpSummary: "This record is readable by a clinic system or another agent.",
@@ -178,8 +178,8 @@ const STR = {
     backSample: "العودة إلى السجلّ النموذجي",
     answering: "إجابةً عن:", clear: "إلغاء", herWords: "بكلماتكِ أنتِ",
     nextAppointment: "الموعد القادم", send: "أرسلي",
-    promise: "تُحفظ كلماتكِ كما تكتبينها تمامًا. لا يُضاف شيء، ولا يُشخَّص شيء، ولا يُرسَل شيء إلى أي مكان دون علمكِ.",
-    promiseModel: "النموذج اللغوي مُفعَّل: ما ترسلينه تقرؤه أيضًا OpenAI لاقتراح النتائج.",
+    promise: "تُحفظ كلماتكِ كما تكتبينها تمامًا. لا يُضاف شيء ولا يُشخَّص شيء، ولا يُرسَل شيء إلى أي خدمة خارجية.",
+    promiseModel: "تُحفظ كلماتكِ كما تكتبينها تمامًا. لا يُضاف شيء ولا يُشخَّص شيء. للمساعدة في قراءتها، تُرسَل رسالتكِ إلى OpenAI — ولا يغادر شيء آخر هذه الصفحة.",
     howTitle: "كيف قرّر", howSub: "كل ما فعله الوكيل، والقاعدة التي جعلته يفعله.",
     tryBreak: "حاولي كسره", briefTitle: "الملخّص", download: "تنزيل كنص",
     mcpSummary: "هذا السجلّ قابل للقراءة من نظام عيادة أو من وكيل آخر.",
@@ -423,7 +423,9 @@ function showMode() {
                             : Boolean(state.record && state.record.model_available);
   $("mode-line").textContent = T().rulesOnly;
   $("mode-line").hidden = live || !state.record;
-  $("promise-model").hidden = !live;
+  // One quiet sentence. With the model on it names where her message goes;
+  // with rules only, nothing leaves the page, so it does not.
+  $("promise").textContent = live ? T().promiseModel : T().promise;
   // In "How I decided": what this message cost the model, and this visit so far.
   const c = state.result && state.result.cost;
   const mine = c ? c.prompt_tokens + c.completion_tokens : 0;
