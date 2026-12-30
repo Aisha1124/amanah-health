@@ -166,13 +166,13 @@ class TheAgentSpeaks(unittest.TestCase):
         decision = JS[JS.index("function appendDecision"):JS.index("function setContext")]
         # Offered once, in the latest reply, and one ask at a time (38).
         self.assertIn("const c = live && !d.prompts.length ? choices[0] : null;", decision)
-        # "I have N more" counts the choice cards too.
-        self.assertIn("const more = d.prompts.length + choices.length - 1;", decision)
+        # "I have N more" is the real number left, choices included (45: agent.asks_left).
+        self.assertIn("const more = (d.remaining || 0) - 1;", decision)
 
     def test_no_line_is_said_twice_in_a_row(self):
         decision = JS[JS.index("function appendDecision"):JS.index("function setContext")]
         self.assertIn("prev.includes(text)", decision)
-        self.assertIn("if (lead && !prev.includes(lead))", decision)
+        self.assertIn("const leadShown = Boolean(lead) && !prev.includes(lead);", decision)
 
     def test_the_chat_uses_short_names_and_the_brief_the_clinical_ones(self):
         self.assertIn('cyclical_gi: "bowel pain around your period"', JS)
@@ -374,7 +374,7 @@ class PipelineCarriesWhatThePageShows(unittest.TestCase):
 
     def test_wait_until_carries_the_held_questions(self):
         _, st = self.stages("Sex hurts deep inside. My pelvis aches all the time. "
-                            "We are not trying for a baby. My mum had endometriosis.")
+                            "We have had no trouble getting pregnant. My mum had endometriosis.")   # a real denial: not trying is not one (45)
         d = st["plan"]["decision"]
         self.assertEqual(d["action"], "WAIT_UNTIL")
         self.assertTrue(d["held"])

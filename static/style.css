@@ -471,7 +471,7 @@ button.ask:hover { border-color: rgba(79, 224, 181, .5); box-shadow: 0 0 0 1px r
 .print-brief { display: none; }
 
 @media print {
-  @page { size: A4; margin: 16mm 16mm 22mm; }
+  @page { size: A4; margin: 16mm; }
   html, body { background: #fff !important; color: #000 !important; }
   body { font: 10.5pt/1.4 Georgia, "Times New Roman", "Noto Naskh Arabic", serif; min-height: 0; }
   /* No interface on paper: only the brief. */
@@ -498,15 +498,21 @@ button.ask:hover { border-color: rgba(79, 224, 181, .5); box-shadow: 0 0 0 1px r
                                  vertical-align: top; }
   .p-history thead { display: table-header-group; }
   .p-history tr { break-inside: avoid; }
-  /* On every page: a fixed footer repeats on each printed page. */
-  .p-foot { position: fixed; bottom: -14mm; left: 0; right: 0; font-size: 8pt;
-            border-top: 0.5pt solid #000; padding-top: 2pt; }
+  /* The page is a one-cell table: its <tfoot> (the footer) is repeated by the
+     browser at the foot of every printed page, in its own space, never over
+     the text. */
+  .p-page { width: 100%; border-collapse: collapse; }
+  .p-page > tbody > tr > td, .p-page > tfoot > tr > td { padding: 0; }
+  .p-page > tfoot { display: table-footer-group; }
+  .p-foot { margin-top: 6pt; font-size: 8pt; border-top: 0.5pt solid #000; padding-top: 2pt; }
   .p-foot p { margin: 0; }
 }
 
 /* --- 39: about you, and the summary line --- */
-.about-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px;
-              margin-top: 10px; }
+/* Four short fields on one row on a laptop screen, so the form and its
+   buttons fit above the input. */
+.about-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px;
+              margin-top: 8px; }
 .about-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--dim); }
 .about-field input, .about-field select { padding: 7px 9px; border-radius: 8px; color: var(--cream);
               background: var(--deep); border: 1px solid var(--edge2); font: inherit; font-size: 14px; }

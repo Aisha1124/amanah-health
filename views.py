@@ -53,6 +53,8 @@ def decision(d: agent.Decision) -> dict:
             "offer_brief": d.offer_brief,
             "held": [i.value for i in d.held], "held_prompts": list(d.held_prompts),
             "language": d.language,
+            # asks left, this one included: the planner run forward (agent.asks_left)
+            "remaining": d.remaining,
             "choices": [{"id": c, "prompt": agent.CHOICES[c][d.language],
                          "options": [{"value": v, "label": label[d.language]}
                                      for v, label in agent.CHOICES[c]["options"]]}

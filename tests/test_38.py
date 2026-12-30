@@ -130,7 +130,9 @@ class PrintOrSaveAsPdf(unittest.TestCase):
     def test_a_footer_on_every_page(self):
         self.assertIn('printFooter: "A record of what she said. Not a diagnosis or an assessment."', JS)
         self.assertIn("rec.guideline.source", JS[JS.index("function renderPrint"):])
-        self.assertRegex(self.PRINT, r"\.p-foot \{ position: fixed;")
+        # A table footer, repeated by the browser at the foot of every page (45).
+        self.assertIn(".p-page > tfoot { display: table-footer-group; }", self.PRINT)
+        self.assertIn('el("tfoot", {}, el("tr", {}, el("td", {}, foot)))', JS)
 
     def test_no_new_dependencies(self):
         self.assertIsNone(re.search(r"https?://", CSS))

@@ -51,6 +51,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 import questions
+import safety   # deterministic rules only, no model
 from safety import normalise, normalise_mapped, original_slice
 from schema import (HISTORY, CycleRelation, Finding, Presence, Section,
                     TrackedItem, Voice)
@@ -112,17 +113,35 @@ def _squash(text: str) -> tuple[str, list[int]]:
     return "".join(out), out_origin
 
 
+def quotable_runs(source: str) -> list[tuple[int, int]]:
+    """Runs of consecutive quotable sentences. A quote may run across the
+    sentences of one run (her whole answer, 45), never across a quarantined
+    sentence: an instruction-shaped sentence always breaks the run."""
+    runs: list[tuple[int, int]] = []
+    open_run = False
+    for m in _SENTENCE.finditer(source):
+        if _INSTRUCTION.search(normalise(m.group(0))):
+            open_run = False
+            continue
+        if open_run:
+            runs[-1] = (runs[-1][0], m.end())
+        else:
+            runs.append((m.start(), m.end()))
+            open_run = True
+    return runs
+
+
 def find_verbatim(quote: str, source: str) -> str | None:
     """Her original slice matching `quote`, from quotable text only."""
     needle = _squash(quote)[0]
     if not needle:
         return None
-    for lo, hi in quotable_spans(source):
-        sentence = source[lo:hi]
-        hay, origin = _squash(sentence)
+    for lo, hi in quotable_runs(source):
+        text = source[lo:hi]
+        hay, origin = _squash(text)
         at = hay.find(needle)
         if at >= 0:
-            return original_slice(sentence, origin, at, at + len(needle))
+            return original_slice(text, origin, at, at + len(needle))
     return None
 
 
@@ -454,10 +473,47 @@ _UNKNOWN = re.compile(
     r"|لست متاكده|مو متاكده|ما اذكر|لا اذكر|ليس لدي فكره|ما عندي فكره|ماعندي فكره")
 
 
-def answer_quote(item: TrackedItem, source: str) -> str:
-    """The words of hers an answer quotes: the first sentence of her reply."""
+# Not trying to conceive is not "no difficulty conceiving": it says nothing
+# either way. To the infertility question it is not known (UNKNOWN), never a
+# denial, and no extractor may store these words as a denial of it.
+NOT_TRYING = re.compile(
+    rf"(\b(not|never|no longer)|n{_APOS}t)( (been|currently|really|actively|even))? "
+    r"(trying|tried|planning|planned|wanting)\b"
+    r"|\b(not|n['’]t) (want|planning) (kids|children|a baby|to get pregnant)\b"
+    r"|\bno plans?\b|\bnot yet\b|\bnot (at the moment|right now|for now)\b"
+    r"|(لا|ما|مش|مو|لم|لسنا|لست)\s*(نحاول|احاول|بنحاول|بحاول|نخطط|اخطط|حاولنا|حاولت|نفكر|افكر)"
+    r"|ليس الان|مو الحين|مش دلوقتي|ليس بعد|مو بعد|مش لسه")
+
+
+def first_sentence(source: str) -> str:
+    """Her reply's first sentence: what a yes or a no is read from."""
     return next((m.group(0).strip() for m in _SENTENCE.finditer(source)
                  if m.group(0).strip()), "")
+
+
+def answer_quote(item: TrackedItem, source: str) -> str:
+    """The words of hers an answer quotes: her reply from its first sentence
+    on, while the later sentences are still about this item. It stops before
+    a sentence that belongs to a different item (that is its own finding),
+    one the guard does not allow or that reports a clinician's words (those
+    go elsewhere), or a courtesy ("Thanks."). So "Yes. During my period I
+    usually miss a day of work." is kept whole, and "Yes. Sex hurts too." is
+    not: the second sentence is another item's.
+    The words are hers, in order, as one span of her message."""
+    others = [o for o in TrackedItem if o is not item and o not in OPEN_QUESTIONS]
+    spans = [m for m in _SENTENCE.finditer(source) if m.group(0).strip()]
+    if not spans:
+        return ""
+    end = spans[0].end()
+    for m in spans[1:]:
+        sentence = m.group(0).strip()
+        norm = normalise(sentence)
+        verdict = safety.check(sentence)
+        if (any(on_item(o, norm) for o in others) or not verdict.allowed
+                or verdict.report is not None or is_non_answer(sentence)):
+            break
+        end = m.end()
+    return source[spans[0].start():end].strip()
 
 
 def describes_pain(quote: str) -> bool:
@@ -492,7 +548,9 @@ def read_reply(item: TrackedItem, source: str) -> Presence | None:
         return None
     if _UNKNOWN.fullmatch(reply):
         return Presence.UNKNOWN   # first: "no idea" must never read as "no"
-    first = " ".join(normalise(answer_quote(item, source)).replace("’", "'")
+    # The yes or no is read from her first sentence; the quote (answer_quote)
+    # may run on through later sentences about the same item.
+    first = " ".join(normalise(first_sentence(source)).replace("’", "'")
                      .replace(",", " ").replace("،", " ").split())
     if item in OPEN_QUESTIONS:
         if item is I.ANALGESIA_RESPONSE:
@@ -521,6 +579,8 @@ def read_reply(item: TrackedItem, source: str) -> Presence | None:
         return Presence.REPORTED if _TIME_WORDS.search(first) else None
     if item not in YES_NO_QUESTIONS:
         return None
+    if item is I.INFERTILITY and NOT_TRYING.search(first):
+        return Presence.UNKNOWN   # "not trying at the moment": not a denial
     if _YES.fullmatch(reply):
         return Presence.REPORTED
     if _NO.fullmatch(reply):
@@ -603,6 +663,9 @@ def verify_one(candidate: Any, source: str,
     if original is None:
         reason = "quote.quarantined" if in_quarantine(quote, source) else "quote.not_verbatim"
         return Dropped(candidate, reason)
+    if item is I.INFERTILITY and presence is Presence.DENIED and \
+            NOT_TRYING.search(normalise(original).replace("’", "'")):
+        return Dropped(candidate, "infertility.not_trying")
     answer = answer_presence(item, source, answering)
     whole = answer is not None and \
         bare_reply(original) == bare_reply(answer_quote(item, source))

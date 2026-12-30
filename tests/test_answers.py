@@ -227,10 +227,11 @@ class WordedAnswersToOpenQuestions(unittest.TestCase):
                 self.assertIn((item, text, True),
                               [(f.item, f.source_quote, f.asked) for f in brief.findings])
 
-    def test_a_multi_sentence_answer_quotes_its_first_sentence(self):
+    def test_a_multi_sentence_answer_quotes_all_of_it_while_on_the_item(self):
+        # 45: her later sentences about the same thing are her answer too.
         _, _, brief = answer("Since I was 14. It got worse at uni.", I.SYMPTOM_DURATION)
-        self.assertIn("Since I was 14", [f.source_quote for f in brief.findings
-                                          if f.item is I.SYMPTOM_DURATION])
+        self.assertIn("Since I was 14. It got worse at uni.",
+                      [f.source_quote for f in brief.findings if f.item is I.SYMPTOM_DURATION])
 
     def test_a_worded_answer_still_cannot_carry_a_clinical_claim(self):
         _, st, brief = answer("since they said stage 4", I.SYMPTOM_DURATION)

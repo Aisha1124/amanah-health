@@ -56,7 +56,7 @@ import safety
 import store
 from brief import ng73_count, overall
 from schema import (NICE, NICE_FAMILY, SENSITIVE_ITEMS, SUPPLEMENTARY, ClinicalBrief,
-                    Presence, TrackedItem)
+                    Finding, Presence, TrackedItem)
 
 I = TrackedItem
 MAX_QUESTIONS = 3
@@ -182,6 +182,7 @@ class Decision:
     held_prompts: tuple[str, ...] = ()   # ...as she will read them then
     choices: tuple[str, ...] = ()        # CHOICES she is offered, by id
     language: str = "en"                 # the language prompts and choices are in
+    remaining: int = 0                   # asks left, this one included (asks_left)
 
 
 # --- derived facts: pure functions of the observation ------------------------
@@ -362,10 +363,51 @@ def past_visits(obs: Observation, choices: tuple[str, ...]) -> tuple[str, ...]:
     return choices[:at] + (offer,) + choices[at:]
 
 
-def decide(obs: Observation) -> Decision:
+_ANSWERED = "(counted as answered)"   # asks_left only: never stored, never shown
+
+
+def _answered(obs: Observation, d: Decision) -> Observation:
+    """The observation after she answers the one thing the page asks now:
+    the first question, else the first choice. A choice is taken as opening
+    nothing more (a decline, a "no", "that's all"), so the count never
+    promises questions that may not come."""
+    rec = obs.record
+    if d.prompts:
+        item = d.prompt_items[0]
+        if item is None:   # an appointment date asked for: the first undated report
+            return replace(obs, undated_reports=obs.undated_reports[1:], retry=None)
+        f = Finding(item, Presence.REPORTED, _ANSWERED, asked=True)
+        return replace(obs, retry=None, record=ClinicalBrief(rec.findings + (f,),
+                                                             rec.not_asked, rec.not_asked_choice))
+    c = d.choices[0]
+    if c == "sensitive_questions":
+        return replace(obs, sensitive_consent="prefer_not", record=ClinicalBrief(
+            rec.findings, frozenset(SENSITIVE_ITEMS), "prefer_not"))
+    if c == "female_clinician":
+        return replace(obs, female_clinician=False)
+    return replace(obs, past_visits="no" if c == "past_visits" else "done")
+
+
+def asks_left(obs: Observation, d: Decision) -> int:
+    """How many asks are left, this one included: the planner run forward,
+    one answer at a time, exactly as the page asks (the first question, else
+    the first choice), until it has nothing left to ask. The planner can
+    change course on the way (with nothing left to ask about NICE items and
+    no appointment, it stops asking), so the count is what it would really
+    ask, not the length of today's list. Pure: nothing is stored."""
+    n = 0
+    while (d.prompts or d.choices) and n < 64:
+        n += 1
+        obs = _answered(obs, d)
+        d = decide(obs, count=False)
+    return n
+
+
+def decide(obs: Observation, count: bool = True) -> Decision:
     """The decision, with every action it did not choose and the rule that
     ruled each one out. A rule that is checked and does not hold says why,
-    in its own words, from the facts it tested."""
+    in its own words, from the facts it tested. `remaining` says how many
+    asks are left (asks_left)."""
     failed: list[tuple[str, Said]] = []
     d = _decide(obs, failed)
     d = replace(d, choices=past_visits(obs, d.choices))
@@ -383,7 +425,8 @@ def decide(obs: Observation) -> Decision:
             ruled_out.append(RuledOut(action, (d.rule,), Said(
                 f"Not reached: {d.rule} decided first.",
                 f"لم يُبلغ: حسمت {d.rule} الأمر أولًا."), reached=False))
-    return replace(d, ruled_out=tuple(ruled_out))
+    d = replace(d, ruled_out=tuple(ruled_out))
+    return replace(d, remaining=asks_left(obs, d)) if count else d
 
 
 def _decide(obs: Observation, failed: list) -> Decision:

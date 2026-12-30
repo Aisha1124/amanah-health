@@ -144,6 +144,13 @@ const STR = {
       movement_posture_pain: "pain when you move", orgasm_pain: "pain with orgasm",
     },
     chatPresence: { denied: "you said no", unknown: "you don't know" },
+    changeRecorded: (name, said) => `${name} recorded: ${said}`,
+    nextStep: {
+      BRIEF: "That's everything I need for now. Your brief is below: you can print it or download it for your appointment.",
+      ESCALATE: "That's everything I need for now. Your brief is below: print it or download it, and take it with you once you've booked an appointment.",
+      WAIT_UNTIL: "That's everything for now. I'll ask the rest on the date above; your brief is below in the meantime.",
+      ASK_NOW: "That's everything for now. Your brief is below.",
+    },
     again: ["Understood.", "Of course.", "All right."],
     printTitle: "Brief for her appointment",
     printPrepared: (d) => `Prepared ${d}`, printNext: (d) => `next appointment ${d}`,
@@ -312,6 +319,13 @@ const STR = {
       movement_posture_pain: "ألم مع الحركة", orgasm_pain: "ألم مع النشوة",
     },
     chatPresence: { denied: "قلتِ لا", unknown: "لا تعرفين" },
+    changeRecorded: (name, said) => `سُجّل: ${name} (${said})`,
+    nextStep: {
+      BRIEF: "هذا كل ما أحتاجه الآن. ملخّصكِ في الأسفل: يمكنكِ طباعته أو تنزيله لموعدكِ.",
+      ESCALATE: "هذا كل ما أحتاجه الآن. ملخّصكِ في الأسفل: اطبعيه أو نزّليه، وخذيه معكِ حين تحجزين موعدًا.",
+      WAIT_UNTIL: "هذا كل شيء الآن. سأسأل الباقي في التاريخ المذكور أعلاه؛ ملخّصكِ في الأسفل حتى ذلك الحين.",
+      ASK_NOW: "هذا كل شيء الآن. ملخّصكِ في الأسفل.",
+    },
     again: ["فهمت.", "بالتأكيد.", "حسنًا."],
     printTitle: "ملخّص لموعدها",
     printPrepared: (d) => `أُعدّ في ${d}`, printNext: (d) => `الموعد القادم ${d}`,
@@ -623,7 +637,10 @@ function changeText(rec, m, chat = false) {
   const name = chat ? (id) => t.shortNames[id] || id
                     : (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
   const presence = chat ? (p) => t.chatPresence[p] || t[p] : (p) => t[p];
-  const parts = m.changes.map((c) => t.changePart(name(c.item), c.change, presence(c.presence)));
+  // In the chat a "no" or an "I don't know" is recorded, never "added".
+  const parts = m.changes.map((c) => (chat && t.chatPresence[c.presence]
+    ? t.changeRecorded(name(c.item), t.chatPresence[c.presence])
+    : t.changePart(name(c.item), c.change, presence(c.presence))));
   if (m.history) parts.push(t.changeHistory);
   if (m.booked) parts.push(t.changeBooked(fmtDate(m.booked)));
   // Nothing changed: say why, in the server's words, when it gave a reason
@@ -783,10 +800,14 @@ function renderPrint(rec) {
     body.push(el("section", { cls: "p-group" }, visits.length ? null : el("h2", { text: t.historyTitle }),
       el("p", { cls: "p-quiet", text: t.pastVisitsLine[rec.past_visits] })));
   }
-  // On every printed page: what this is, and what it is not.
-  body.push(el("footer", { cls: "p-foot" }, el("p", { text: t.printFooter }),
-    el("p", { text: state.lang === "ar" ? rec.guideline.source_ar : rec.guideline.source })));
-  out.replaceChildren(...body);
+  // On every printed page: what this is, and what it is not. A table's
+  // <tfoot> is repeated by the browser at the foot of every printed page; a
+  // fixed footer is not placed reliably in print (it was drawn over the text).
+  const foot = el("div", { cls: "p-foot" }, el("p", { text: t.printFooter }),
+    el("p", { text: state.lang === "ar" ? rec.guideline.source_ar : rec.guideline.source }));
+  out.replaceChildren(el("table", { cls: "p-page" },
+    el("tfoot", {}, el("tr", {}, el("td", {}, foot))),
+    el("tbody", {}, el("tr", {}, el("td", {}, ...body)))));
 }
 
 function printBrief() {
@@ -827,9 +848,19 @@ function aboutOrAsk() {
   if (state.record && !state.record.about_asked) {
     state.thread.push({ who: "agent", about: true });
     clearContext();
+    // Its Save and Skip buttons in view, above the input, not under it.
+    requestAnimationFrame(() => requestAnimationFrame(revealAbout));
   } else {
     agentSays(state.plan);
   }
+}
+
+// Scroll just far enough that the About-you buttons sit above the input.
+function revealAbout() {
+  const row = document.querySelector(".about-form .choice-options");
+  if (!row) return;
+  const over = row.getBoundingClientRect().bottom - $("composer").getBoundingClientRect().top + 12;
+  if (over > 0) window.scrollBy({ top: over, behavior: reduced ? "auto" : "smooth" });
 }
 
 // Four optional answers. A blank one is skipped, and shows as "not given".
@@ -1012,10 +1043,17 @@ function appendDecision(li, d, live, after, prev = []) {
     : d.refused_wait ? t.replyRefusedWait
     : d.prompts.length || choices.length ? "" : t.replyNoQuestions;
   // A closing line just said is simply left out.
-  if (lead && !prev.includes(lead)) { li.append(el("p", { text: lead })); spoken.push(lead); }
+  const leadShown = Boolean(lead) && !prev.includes(lead);
+  if (leadShown) { li.append(el("p", { text: lead })); spoken.push(lead); }
+  // Nothing left to ask and no closing line: never a reply that stops dead.
+  // Say what happens next (the brief, and booking if there is no appointment).
+  if (!d.prompts.length && !choices.length && !leadShown) {
+    li.append(el("p", { text: fresh(t.nextStep[d.action] || t.nextStep.BRIEF) }));
+  }
   // One ask at a time: the question if there is one, else one choice. The
-  // count of what is still to come includes the choices.
-  const more = d.prompts.length + choices.length - 1;
+  // count of what is still to come is the server's: the planner run forward
+  // (agent.asks_left), choices included, so it is the real number left.
+  const more = (d.remaining || 0) - 1;
   if (d.prompts.length) {
     li.append(el("p", { cls: "agent-question", text: d.prompts[0], dir: "auto" }));
     if (live) li.append(el("p", { cls: "hint", text: more > 0 ? t.answerBelowMore(more) : t.answerBelow }));
@@ -1029,6 +1067,11 @@ function appendDecision(li, d, live, after, prev = []) {
   // Choices are offered in the latest reply only, and only once no question
   // is left: one ask at a time.
   const c = live && !d.prompts.length ? choices[0] : null;
+  // An earlier reply keeps what it asked, as plain text: it is no longer
+  // answerable, but it is never left as an empty box.
+  if (!live && !d.prompts.length && choices.length) {
+    li.append(el("p", { cls: "choice-prompt", text: choices[0].prompt, dir: "auto" }));
+  }
   if (c && c.id === "past_visit") {
     // One past visit, as a form: her words kept as she types them.
     li.append(el("div", { cls: "choice" }, el("p", { cls: "choice-prompt", text: c.prompt, dir: "auto" }), visitForm()));

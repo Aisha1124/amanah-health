@@ -123,11 +123,11 @@ class D2_TheQuestionSuppliesTheTopic(unittest.TestCase):
 class D3_NaturalAnswersAreUnderstood(unittest.TestCase):
     def test_english_and_arabic(self):
         for text, item, presence in (
-                ("We're not trying at the moment.", I.INFERTILITY, P.DENIED),
+                ("We're not trying at the moment.", I.INFERTILITY, P.UNKNOWN),   # not a denial (45)
                 ("No, that's fine.", I.CYCLICAL_URINARY, P.DENIED),
                 ("sometimes", I.CYCLICAL_GI, P.REPORTED),
                 ("Not really.", I.MOVEMENT_POSTURE_PAIN, P.DENIED),
-                ("لا، لا نحاول الآن", I.INFERTILITY, P.DENIED),
+                ("لا، لا نحاول الآن", I.INFERTILITY, P.UNKNOWN),
                 ("لا، هذا طبيعي عندي", I.CYCLICAL_URINARY, P.DENIED),
                 ("أحيانًا", I.CYCLICAL_GI, P.REPORTED)):
             with self.subTest(text=text):
@@ -139,7 +139,7 @@ class D3_NaturalAnswersAreUnderstood(unittest.TestCase):
                       "quote": "We're not trying at the moment"}])
         _, st, brief = answer("We're not trying at the moment.", I.INFERTILITY, model=lie)
         self.assertIn("answer.presence", [d["reason"] for d in st["enforce"]["dropped"]])
-        self.assertIn((I.INFERTILITY, P.DENIED, True), found(brief))
+        self.assertIn((I.INFERTILITY, P.UNKNOWN, True), found(brief))   # not trying: not known (45)
 
     def test_otherwise_it_says_it_did_not_catch_it_and_asks_differently(self):
         for text, lang in (("hmm, maybe later", "en"), ("ممكن بعدين", "ar")):
