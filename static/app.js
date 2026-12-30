@@ -1066,15 +1066,30 @@ function visitForm() {
     el("div", { cls: "choice-options" }, last, another, none));
   const yn = (s) => (s.value === "yes" ? true : s.value === "no" ? false : null);
   const buttons = [another, last, none];
+  // A refused visit is not stored; what she typed comes back into the form.
+  const inputs = { when, who, raised, told, examined, imaging, referred };
+  for (const [k, input] of Object.entries(inputs)) if (state.visitDraft) input.value = state.visitDraft[k] || "";
   const send = async (save, done) => {
     if (save && !who.value.trim()) { showError(t.visitWhoNeeded); who.focus(); return; }
     buttons.forEach((b) => { b.disabled = true; });
     showError("");
     try {
       if (save) {
-        await api("POST", "/encounter", { date: when.value || null, clinician: who.value.trim(),
+        const result = await api("POST", "/encounter", { date: when.value || null, clinician: who.value.trim(),
           raised: raised.value.trim(), outcome: told.value.trim(),
           examined: yn(examined), imaging: yn(imaging), referred: yn(referred) });
+        // Her words went through the same guard as a message, and it answers the same way.
+        guardSays(result.guard);
+        if (!result.stored) {
+          state.visitDraft = result.halted === "refused"
+            ? Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, input.value])) : null;
+          if (result.halted === "guard") { state.questionsEnded = true; clearContext(); }
+          await refresh();
+          renderThread();
+          revealLatest();
+          return;
+        }
+        state.visitDraft = null;
       }
       if (done) await api("POST", "/consent", { topic: "past_visits", choice: "done" });
       state.lastMessage = null;
@@ -1421,6 +1436,20 @@ async function refresh() {
   showMode();
 }
 
+// What the guard said, the same for a message and for the visit form: the
+// emergency notice in the band and in the thread, and each refusal's reply.
+function guardSays(guard) {
+  const urgent = guard ? guard.sentences.find((s) => s.verdict === "urgent") : null;
+  $("urgent-band").hidden = !urgent;
+  if (urgent) {
+    $("urgent-band").textContent = urgent.message;
+    state.thread.push({ who: "agent", text: urgent.message, urgent: true });
+  }
+  for (const s of guard ? guard.sentences.filter((x) => x.verdict === "refused") : []) {
+    state.thread.push({ who: "agent", text: s.message });
+  }
+}
+
 async function send(text) {
   const button = $("send");
   showError("");
@@ -1462,16 +1491,7 @@ async function send(text) {
     if (!state.langChosen && first) {
       state.lang = result.language === "ar" ? "ar" : "en";
     }
-    const guard = result.stages[0];
-    const urgent = guard ? guard.sentences.find((s) => s.verdict === "urgent") : null;
-    $("urgent-band").hidden = !urgent;
-    if (urgent) {
-      $("urgent-band").textContent = urgent.message;
-      state.thread.push({ who: "agent", text: urgent.message, urgent: true });
-    }
-    for (const s of guard ? guard.sentences.filter((x) => x.verdict === "refused") : []) {
-      state.thread.push({ who: "agent", text: s.message });
-    }
+    guardSays(result.stages[0]);
     await refresh();
     const plan = result.stages.find((s) => s.name === "plan");
     if (plan) {

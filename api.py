@@ -14,7 +14,8 @@ so the page labels it. Set AMANAH_DB for a real record.
                     kept and dropped candidates with reasons, the plan, the brief;
                     "answering": an item id when she replies to its question
   GET  /record     findings, encounters, period starts
-  POST /encounter   append an appointment (date omitted = not given)
+  POST /encounter   append an appointment (date omitted = not given); its free
+                    text goes through the guard first, as a message does
   POST /consent     her answer on questions about sex: yes | not_relevant | prefer_not
   POST /preference  whether she would prefer a female clinician
   POST /about       name or initials, age, been pregnant, last period: each or null
@@ -278,12 +279,20 @@ def get_record(_: dict) -> dict:
 
 
 def post_encounter(body: dict) -> dict:
+    """One visit. Its free text (who, what she raised, what she was told)
+    goes through the same guard as a message first: a rule's urgent verdict
+    or a refusal stores nothing, and the reply says why, as for a message."""
     a = encounter_in(body)
+    checked = run_pipeline.guard_visit(a)
+    if checked["halted"]:
+        log.info("encounter not stored halted=%s rules=%s", checked["halted"],
+                 sorted({s["rule"] for s in checked["guard"]["sentences"] if s.get("rule")}))
+        return {"stored": False, **checked}
     with closing(_connect()) as conn:
         row = store.add_encounter(conn, a["date"], a["clinician"], a["raised"],
                                   a["outcome"], a["examined"], a["imaging"], a["referred"])
     log.info("encounter stored id=%d date_given=%s", row, a["date"] is not None)
-    return {"stored": True, "id": row, "date_given": a["date"] is not None}
+    return {"stored": True, "id": row, "date_given": a["date"] is not None, **checked}
 
 
 def post_consent(body: dict) -> dict:
@@ -456,7 +465,8 @@ def make_handler(origins: list[str], limiter: RateLimiter, proxied: bool = False
                 return self._error(413, f"request body over {MAX_BODY_BYTES} bytes",
                                    extra={"Connection": "close"})
             raw = self.rfile.read(int(size))  # at most 64 KB, read even if refused
-            if path in ("/narrative", "/record/new", "/record/sample"):
+            # /encounter too: its free text goes through the model guard (43).
+            if path in ("/narrative", "/encounter", "/record/new", "/record/sample"):
                 wait = limiter.retry_after(client_of(
                     self.client_address[0], self.headers.get("X-Forwarded-For"), proxied))
                 if wait:

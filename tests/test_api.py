@@ -80,7 +80,9 @@ class RateLimited(Running):
         self.assertEqual((status, data["error"]), (429, "too many requests"))
         self.assertTrue(headers["retry-after"].isdigit())
         self.assertEqual(self.http("GET", "/record")[0], 200)  # reads unaffected
-        self.assertEqual(self.post("/encounter", {"clinician": "GP"})[0], 200)
+        # Since 43 a visit's free text goes through the model guard, so
+        # /encounter shares the limit: it can cost a model call too.
+        self.assertEqual(self.post("/encounter", {"clinician": "GP"})[0], 429)
 
 
 class Api(Running):

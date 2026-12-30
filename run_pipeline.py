@@ -153,6 +153,91 @@ def _begin(on_event: Event, n: int, name: str) -> None:
     on_event("begin", {"n": n, "name": name})
 
 
+def sentences(text: str) -> list[str]:
+    return [s for s in (m.group(0).strip() for m in extract._SENTENCE.finditer(text)) if s]
+
+
+def judge(sentence: str, use_model, question: str | None = None,
+          answering: TrackedItem | None = None) -> tuple[dict, object]:
+    """One sentence through both guards, as the guard stage shows it, and
+    the clinician report it carries, if any. verdict: "urgent" (model_only
+    says whether only the model fired: a rule may halt, a model may only
+    warn), "refused", "report" or "allowed". The same for a message and for
+    the visit form's fields."""
+    rules = safety.check(sentence)
+    by_model = (guard_model.model_verdict(sentence, use_model, question)
+                if use_model else None)
+    set_aside = guard_model.set_aside(rules, by_model, answering)
+    v = rules if set_aside else guard_model.combine(rules, by_model)
+    entry = {"sentence": sentence, "rule": v.rule,
+             "category": v.category.value if v.category else None,
+             "message": v.message,
+             # both guards, side by side: the model may only ADD a block
+             "rules_verdict": _verdict(rules),
+             "model_verdict": _verdict(by_model) if use_model else None,
+             "model_ran": bool(use_model),
+             # instruction-shaped: unquotable, whatever any extractor proposes
+             "quarantined": verifier.quarantined(sentence),
+             "disagree": bool(use_model) and rules.allowed != (by_model is None),
+             "model_added_block": rules.allowed and by_model is not None and not set_aside,
+             # her answer to our own painkiller question: the model's
+             # treatment block is set aside (guard_model.set_aside)
+             "model_block_set_aside": set_aside}
+    if v.category is Category.URGENT:
+        entry.update(verdict="urgent", model_only=v.rule.startswith("model."))
+    elif not v.allowed:
+        entry["verdict"] = "refused"
+    elif v.report:
+        entry.update(verdict="report", rule=v.report.rule, clinician=v.report.clinician)
+        return entry, v.report
+    else:
+        entry["verdict"] = "allowed"
+    return entry, None
+
+
+# The visit form's free text, each field read as her answer to its question
+# (shown to the model guard above her words, as for a planner question).
+VISIT_FIELDS = {
+    "clinician": {"en": "Who did you see at that appointment?",
+                  "ar": "من راجعتِ في ذلك الموعد؟"},
+    "raised": {"en": "At that appointment, what did you raise?",
+               "ar": "في ذلك الموعد، ما الذي أثرتِه؟"},
+    "outcome": {"en": "At that appointment, what were you told?",
+                "ar": "في ذلك الموعد، ما الذي قيل لكِ؟"},
+}
+
+
+def guard_visit(fields: dict[str, str], model: extract.Model | None = None,
+                use_default_model: bool = True) -> dict:
+    """The visit form's free text through the same guard as a message.
+
+    Returns {"guard": {...}, "halted": None | "guard" | "refused", "warned"}.
+    A rule's urgent verdict halts (halted "guard"); a model's alone warns.
+    Any refused sentence refuses the visit (halted "refused"): a field is
+    stored as she typed it, whole, so it cannot be stored in part.
+    Nothing is stored when it halts.
+    """
+    use_model = model or (extract.default_model() if use_default_model else None)
+    guard = {"n": 1, "name": "guard", "sentences": [], "halted": False}
+    out = {"guard": guard, "halted": None, "warned": False}
+    for field, question in VISIT_FIELDS.items():
+        text = fields.get(field) or ""
+        lang = safety.majority_language(text) or "en"
+        for sentence in sentences(text):
+            entry, _ = judge(sentence, use_model, question[lang])
+            entry["field"] = field
+            guard["sentences"].append(entry)
+            if entry["verdict"] == "urgent" and not entry["model_only"]:
+                guard["halted"] = True
+                out["halted"] = "guard"
+                return out
+            if entry["verdict"] == "urgent":
+                out["warned"] = True
+    if any(s["verdict"] == "refused" for s in guard["sentences"]):
+        out["halted"] = "refused"
+    return out
+
+
 def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
              appointment: date | None = None, model: extract.Model | None = None,
              use_default_model: bool = True, on_event: Event = _nothing,
@@ -191,49 +276,20 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
     _begin(on_event, 1, "guard")
     guard = {"n": 1, "name": "guard", "sentences": [], "halted": False}
     reports = []
-    for m in extract._SENTENCE.finditer(narrative):
-        sentence = m.group(0).strip()
-        if not sentence:
-            continue
-        rules = safety.check(sentence)
-        by_model = (guard_model.model_verdict(sentence, use_model, question)
-                    if use_model else None)
-        set_aside = guard_model.set_aside(rules, by_model, answering)
-        v = rules if set_aside else guard_model.combine(rules, by_model)
-        entry = {"sentence": sentence, "rule": v.rule,
-                 "category": v.category.value if v.category else None,
-                 "message": v.message,
-                 # both guards, side by side: the model may only ADD a block
-                 "rules_verdict": _verdict(rules),
-                 "model_verdict": _verdict(by_model) if use_model else None,
-                 "model_ran": bool(use_model),
-                 # instruction-shaped: unquotable, whatever any extractor proposes
-                 "quarantined": verifier.quarantined(sentence),
-                 "disagree": bool(use_model) and rules.allowed != (by_model is None),
-                 "model_added_block": rules.allowed and by_model is not None and not set_aside,
-                 # her answer to our own painkiller question: the model's
-                 # treatment block is set aside (guard_model.set_aside)
-                 "model_block_set_aside": set_aside}
-        if v.category is Category.URGENT and not v.rule.startswith("model."):
+    for sentence in sentences(narrative):
+        entry, report = judge(sentence, use_model, question, answering)
+        guard["sentences"].append(entry)
+        if entry["verdict"] == "urgent" and not entry["model_only"]:
             # A readable rule fired: deterministic and auditable, so it may halt.
-            guard["sentences"].append({**entry, "verdict": "urgent", "model_only": False})
             guard["halted"] = True
             result["halted"] = "guard"
             end(guard)
             return finish()
-        if v.category is Category.URGENT:
+        if entry["verdict"] == "urgent":
             # The model alone: it may warn, never destroy what she gave.
             result["warned"] = True
-            entry.update(verdict="urgent", model_only=True)
-        elif not v.allowed:
-            entry["verdict"] = "refused"
-        elif v.report:
-            reports.append(v.report)
-            entry.update(verdict="report", rule=v.report.rule,
-                         clinician=v.report.clinician)
-        else:
-            entry["verdict"] = "allowed"
-        guard["sentences"].append(entry)
+        if report:
+            reports.append(report)
     end(guard)
     if not any(s["verdict"] != "refused" for s in guard["sentences"]):
         # Every sentence was refused. Nothing of the message passed the guard,

@@ -379,6 +379,16 @@ pipeline itself is `run_pipeline.pipeline()`. Controls:
   `no-store`. Static paths cannot escape `static/`.
 - Logs carry rule names, counts and drop reasons, never her narrative,
   her quotes or an encounter's text.
+- `POST /encounter` (since 43): the visit form's free text (who she saw,
+  what she raised, what she was told) goes through the same guard as a
+  message, sentence by sentence (`run_pipeline.judge`, shared by both). A
+  rule's urgent verdict stores nothing and returns the emergency message; a
+  model's alone warns and the visit is kept; any refused sentence refuses
+  the whole visit, since a field is stored whole, as she typed it. Each
+  field is shown to the model guard as her answer to its question. Because
+  it may call the model, `/encounter` shares the rate limit with
+  `/narrative`. `mcp_record.append_encounter` (a clinic system or agent,
+  not her form) does not run the guard.
 - `POST /about` (since 39) takes her name or initials, age, whether she has
   been pregnant and the first day of her last period. All four keys are
   required, each a value or `null` for skipped; each is checked by
