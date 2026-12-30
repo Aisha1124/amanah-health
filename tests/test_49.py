@@ -50,6 +50,21 @@ class TheCostIsRecorded(unittest.TestCase):
         self.assertIn(f"narrative: {measure_cost.NARRATIVE}", RECORD)
 
 
+class TheTestCountIsTheRealOne(unittest.TestCase):
+    """49a: the README's test count is the number of tests the suite
+    collects, in both places it is stated. Adding or removing a test without
+    updating the README fails here."""
+
+    def test_the_readme_states_the_collected_count(self):
+        # As `python -m unittest discover -s tests` collects them (tests/ is
+        # the top level: it has no __init__.py).
+        collected = unittest.TestLoader().discover(str(ROOT / "tests")).countTestCases()
+        stated = re.findall(r"\| Tests \| \*\*(\d+)\*\*|\| `tests/` \| (\d+) tests", README)
+        numbers = [int(a or b) for a, b in stated]
+        self.assertEqual(len(numbers), 2, "the README states the count in two places")
+        self.assertEqual(numbers, [collected, collected])
+
+
 class CI(unittest.TestCase):
     def test_every_push_runs_the_suite_with_no_key(self):
         self.assertRegex(WORKFLOW, r"(?m)^on:\n  push:")

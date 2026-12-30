@@ -135,13 +135,13 @@ A model may propose; deterministic code disposes.
 | `run_eval.py`, `compare_eval.py`, `heldout.py` | Held-out evaluation |
 | `measure_cost.py` | Measures one narrative's model cost; writes `cost_measured.txt` |
 | `static/` | The page: `index.html`, `app.js`, `style.css` |
-| `tests/` | 678 tests, standard-library `unittest` |
+| `tests/` | 686 tests, standard-library `unittest` |
 
 ## Measured
 
 | | |
 |---|---|
-| Tests | **678**, standard-library `unittest` (`python -m unittest discover -s tests`) |
+| Tests | **686**, standard-library `unittest` (`python -m unittest discover -s tests`) |
 | Dependencies | **0**. Standard library only; no requirements file. |
 | Held-out integrity failures | **0**: no recorded finding whose quote is not in her text |
 | Held-out recall | **73%** (11 of 15 expected findings), rules and model together, at 46 |
