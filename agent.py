@@ -101,6 +101,22 @@ CHOICES = {
         "options": (("yes", {"en": "Yes", "ar": "نعم"}),
                     ("no_preference", {"en": "No preference", "ar": "لا يهمني"})),
     },
+    # Past appointments: asked after the symptom questions, once, until she
+    # answers. Her "yes" opens one visit at a time ("past_visit", a form).
+    "past_visits": {
+        "en": "Have you seen a doctor about this before? If you have, I'll ask what "
+              "you were told, in your own words.",
+        "ar": "هل راجعتِ طبيبًا بشأن هذا من قبل؟ إن كان كذلك، سأسألكِ عمّا قيل لكِ، "
+              "بكلماتكِ أنتِ.",
+        "options": (("yes", {"en": "Yes", "ar": "نعم"}),
+                    ("no", {"en": "No", "ar": "لا"}),
+                    ("skipped", {"en": "Skip", "ar": "تخطٍّ"})),
+    },
+    "past_visit": {
+        "en": "Tell me about one visit. Skip anything you don't remember.",
+        "ar": "أخبريني عن زيارة واحدة. تخطّي أي شيء لا تتذكرينه.",
+        "options": (),
+    },
 }
 
 
@@ -121,6 +137,7 @@ class Observation:
     undated_reports: tuple[str, ...] = ()  # clinicians, report date not given
     sensitive_consent: str | None = None   # "yes" | "not_relevant" | "prefer_not"
     female_clinician: bool | None = None   # her stated preference, if any
+    past_visits: str | None = None         # "yes" | "no" | "skipped" | "done"
     retry: TrackedItem | None = None       # her last reply answered this one's
                                            # question with nothing: ask it again,
                                            # phrased differently (questions.RETRY)
@@ -332,12 +349,26 @@ RULE_ACTION = {"escalate.no_appointment": Action.ESCALATE,
                "wait.refused": Action.ASK_NOW}
 
 
+def past_visits(obs: Observation, choices: tuple[str, ...]) -> tuple[str, ...]:
+    """Rule ask.past_visits: whatever the action, until she has answered
+    "Have you seen a doctor about this before?", it is offered; after her
+    "yes", one visit at a time, until she says that is all. It comes after
+    the permission for questions about sex (more symptom questions) and
+    before the clinician preference. "no", "skipped" and "done" end it."""
+    offer = {None: "past_visits", "yes": "past_visit"}.get(obs.past_visits)
+    if offer is None:
+        return choices
+    at = 1 if choices[:1] == ("sensitive_questions",) else 0
+    return choices[:at] + (offer,) + choices[at:]
+
+
 def decide(obs: Observation) -> Decision:
     """The decision, with every action it did not choose and the rule that
     ruled each one out. A rule that is checked and does not hold says why,
     in its own words, from the facts it tested."""
     failed: list[tuple[str, Said]] = []
     d = _decide(obs, failed)
+    d = replace(d, choices=past_visits(obs, d.choices))
     if d.explanation is None:
         d = replace(d, explanation=_EXPLAIN[d.rule]({"next": d.until}))
     ruled_out = []
@@ -467,6 +498,7 @@ def observe(conn: sqlite3.Connection, today: date,
         undated_reports=tuple(store.undated_reports(conn)),
         sensitive_consent=store.consent(conn, store.SENSITIVE),
         female_clinician=store.requests_female_clinician(conn),
+        past_visits=store.consent(conn, store.PAST_VISITS),
         retry=retry,
     )
 

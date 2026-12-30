@@ -49,5 +49,7 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> None:
     store.add_encounter(conn, today + timedelta(days=APPOINTMENT_IN_DAYS), "GP", "", "")
     for field, value in ABOUT.items():
         store.set_about(conn, field, value, today)
+    # She has already told us her three visits, and that is all of them.
+    store.set_consent(conn, store.PAST_VISITS, "done")
     store.set_about(conn, "last_period",
                     (today - timedelta(days=min(PERIOD_STARTS_DAYS_AGO))).isoformat(), today)

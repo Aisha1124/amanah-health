@@ -516,3 +516,8 @@ button.ask:hover { border-color: rgba(79, 224, 181, .5); box-shadow: 0 0 0 1px r
 @media print {
   .p-summary { margin: 0 0 3pt; font-weight: 700; font-size: 11pt; }
 }
+
+/* --- 42: one past visit --- */
+.visit-form .about-field.wide { grid-column: 1 / -1; }
+.visit-form textarea { padding: 7px 9px; border-radius: 8px; color: var(--cream); background: var(--deep);
+                       border: 1px solid var(--edge2); font: inherit; font-size: 14px; resize: vertical; }

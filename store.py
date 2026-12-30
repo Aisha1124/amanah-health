@@ -11,6 +11,7 @@ Migrations are additive only: new tables, new nullable columns.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -116,8 +117,24 @@ def _iso(d: date | str) -> str:
     return (d if isinstance(d, date) else date.fromisoformat(d)).isoformat()
 
 
+# "Roughly when": a month she gave ("2026-03") is kept as a month. No day is
+# filled in. A month sorts and compares as text alongside full dates.
+MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
 def _iso_or_unknown(d: date | str | None) -> str:
-    return DATE_NOT_GIVEN if d is None or d == DATE_NOT_GIVEN else _iso(d)
+    if d is None or d == DATE_NOT_GIVEN:
+        return DATE_NOT_GIVEN
+    if isinstance(d, str) and MONTH.fullmatch(d):
+        return d
+    return _iso(d)
+
+
+def _shown(iso: str, day_format: str) -> str:
+    """A stored date for display: a month as "Mar 2026", never a made-up day."""
+    if MONTH.fullmatch(iso):
+        return date.fromisoformat(iso + "-01").strftime("%b %Y")
+    return date.fromisoformat(iso).strftime(day_format)
 
 
 def _flag(value: bool | None) -> int | None:
@@ -274,7 +291,7 @@ def dismissal_summary(conn: sqlite3.Connection) -> str:
     if not encs:
         return dismissal_counts(conn)
     last = encs[-1]
-    last_on = date.fromisoformat(last.date).strftime("%d %b %Y")
+    last_on = _shown(last.date, "%d %b %Y")
     return (f"{dismissal_counts(conn)} "
             f"Last ({last_on}, {last.clinician}): “{last.outcome}”.")
 
@@ -314,7 +331,7 @@ def dismissal_counts(conn: sqlite3.Connection,
         return ("No dated appointments recorded." if every
                 else "No appointments recorded.")
     n = len(encs)
-    since = date.fromisoformat(encs[0].date).strftime("%b %Y")
+    since = _shown(encs[0].date, "%b %Y")
     parts = []
     for label, attr in (("examined", "examined"), ("imaged", "imaging"),
                         ("referred", "referred")):
@@ -363,11 +380,17 @@ def set_female_clinician_preference(conn: sqlite3.Connection,
 SENSITIVE = "sensitive_questions"
 CONSENT_CHOICES = ("yes", "not_relevant", "prefer_not")
 DECLINED = ("not_relevant", "prefer_not")
+# "Have you seen a doctor about this before?" yes (then one visit at a
+# time), no (stored as her no), skipped (shown as not asked), or done (she
+# has told us every visit she wants to).
+PAST_VISITS = "past_visits"
+PAST_VISITS_CHOICES = ("yes", "no", "skipped", "done")
+TOPICS = {SENSITIVE: CONSENT_CHOICES, PAST_VISITS: PAST_VISITS_CHOICES}
 
 
 def set_consent(conn: sqlite3.Connection, topic: str, choice: str) -> int:
     """Record her answer. Appended, never changed: the latest one stands."""
-    if topic != SENSITIVE or choice not in CONSENT_CHOICES:
+    if choice not in TOPICS.get(topic, ()):
         raise ValueError(f"unknown consent {topic!r}: {choice!r}")
     with conn:
         cur = conn.execute("INSERT INTO consents (topic, choice) VALUES (?, ?)",

@@ -242,7 +242,8 @@ def brief_sections(brief: ClinicalBrief, conn: sqlite3.Connection | None = None,
                 findings_section(brief, said), count_section(brief)]
     if preference:
         sections.append(preference)
-    return sections + [history_section(counts, encounters)]
+    return sections + [history_section(counts, encounters,
+                                       store.consent(conn, store.PAST_VISITS) if conn else None)]
 
 
 if __name__ == "__main__":

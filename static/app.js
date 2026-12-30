@@ -149,6 +149,22 @@ const STR = {
     historyCols: ["Date", "Clinician", "What she raised", "What she was told", "Examined", "Imaged", "Referred"],
     yn: { yes: "yes", no: "no", unknown: "not recorded" },
     printFooter: "A record of what she said. Not a diagnosis or an assessment.",
+    // 42: past appointments
+    ackVisitsYes: "Thank you. One visit at a time; start with any you remember.",
+    ackVisitsNo: "Noted: you haven't seen a doctor about this before.",
+    ackVisitsSkipped: "That's fine. I won't ask about past appointments.",
+    ackVisitAnother: "Thank you. It's in your appointment history. Now the next one:",
+    ackVisitLast: "Thank you. It's in your appointment history.",
+    ackVisitsDone: "Noted. That's all your past appointments.",
+    visitFields: { when: "Roughly when (month)", who: "Who you saw", raised: "What you raised",
+                   told: "What you were told", examined: "Were you examined?",
+                   imaging: "Did you have a scan?", referred: "Were you referred?" },
+    visitWhoHint: "e.g. GP, walk-in clinic, Dr A",
+    visitWhoNeeded: "Say who you saw, even roughly (“a GP”), or press “No more visits”.",
+    visitSaveLast: "Save — that's all", visitSaveAnother: "Save and add another",
+    visitNoMore: "No more visits", visitNotSure: "Not sure",
+    pastVisitsLine: { no: "Past appointments: she said she has not seen a doctor about this before.",
+                      skipped: "Past appointments: not asked (she chose to skip this question)." },
     // 39: about her, and the summary line
     printNoName: "name not given",
     aboutAsk: "Before my questions, a little about you. All of it is optional.",
@@ -300,6 +316,21 @@ const STR = {
     yn: { yes: "نعم", no: "لا", unknown: "غير مسجّل" },
     printFooter: "سجلّ لما قالته. ليس تشخيصًا ولا تقييمًا.",
     printNoName: "الاسم غير مذكور",
+    ackVisitsYes: "شكرًا لكِ. زيارة واحدة في كل مرة؛ ابدئي بأي زيارة تتذكرينها.",
+    ackVisitsNo: "حسنًا: لم تراجعي طبيبًا بشأن هذا من قبل.",
+    ackVisitsSkipped: "لا بأس. لن أسأل عن المواعيد السابقة.",
+    ackVisitAnother: "شكرًا لكِ. أُضيفت إلى تاريخ مواعيدكِ. والآن الزيارة التالية:",
+    ackVisitLast: "شكرًا لكِ. أُضيفت إلى تاريخ مواعيدكِ.",
+    ackVisitsDone: "حسنًا. هذه كل مواعيدكِ السابقة.",
+    visitFields: { when: "متى تقريبًا (الشهر)", who: "من راجعتِ", raised: "ما الذي أثرتِه",
+                   told: "ما الذي قيل لكِ", examined: "هل فُحصتِ؟",
+                   imaging: "هل أُجري لكِ تصوير؟", referred: "هل أُحلتِ؟" },
+    visitWhoHint: "مثلًا: طبيب عام، عيادة، د. أ",
+    visitWhoNeeded: "اذكري من راجعتِ ولو تقريبًا («طبيب عام»)، أو اضغطي «لا زيارات أخرى».",
+    visitSaveLast: "حفظ — هذا كل شيء", visitSaveAnother: "حفظ وإضافة زيارة أخرى",
+    visitNoMore: "لا زيارات أخرى", visitNotSure: "لست متأكدة",
+    pastVisitsLine: { no: "المواعيد السابقة: قالت إنها لم تراجع طبيبًا بشأن هذا من قبل.",
+                      skipped: "المواعيد السابقة: لم يُسأل (اختارت تخطّي هذا السؤال)." },
     aboutAsk: "قبل أسئلتي، قليل عنكِ. كل ذلك اختياري.",
     aboutHint: "اتركي أيًّا منها فارغًا لتتخطّيه. سيظهر «غير مذكور»، ولن يُخمَّن أبدًا.",
     aboutFields: { name: "الاسم أو الأحرف الأولى", age: "العمر", pregnant: "هل سبق أن حملتِ؟",
@@ -353,12 +384,17 @@ const pill = (text, cls = "") => el("span", { cls: `pill ${cls}`.trim(), text, d
 const words = (text, cls = "") => el("span", { cls: `her-words ${cls}`.trim(), text, dir: "auto" });
 const label = (c) => T().labels[c.item] || c.label;
 
+// A visit she placed "roughly" is a month ("2026-03"): shown as a month,
+// never with a made-up day. `asDay` is for placing it on the timeline only.
+const isMonth = (iso) => /^\d{4}-\d{2}$/.test(iso);
+const asDay = (iso) => (isMonth(iso) ? `${iso}-15` : iso);
 function fmtDate(iso) {
+  if (isMonth(iso)) return monthYear(iso);
   return new Date(iso + "T00:00:00").toLocaleDateString(state.lang === "ar" ? "ar-EG" : "en-GB",
     { day: "numeric", month: "short", year: "numeric" });
 }
 function monthYear(iso) {
-  return new Date(iso + "T00:00:00").toLocaleDateString(state.lang === "ar" ? "ar-EG" : "en-GB",
+  return new Date(asDay(iso) + "T00:00:00").toLocaleDateString(state.lang === "ar" ? "ar-EG" : "en-GB",
     { month: "short", year: "numeric" });
 }
 
@@ -469,7 +505,7 @@ function renderJourney(rec, plan) {
   const box = $("timeline");
   box.setAttribute("aria-label", head.textContent);
   const TODAY_AT = 62;
-  const ms = (iso) => new Date(iso + "T00:00:00").getTime();
+  const ms = (iso) => new Date(asDay(iso) + "T00:00:00").getTime();
   const pastDates = [today, ...past.map((e) => e.date), ...rec.period_starts.filter((d) => d <= today)];
   const futureDates = [today];
   if (rec.next_appointment) futureDates.push(rec.next_appointment);
@@ -642,6 +678,8 @@ function renderBrief(rec) {
     body.append(el("p", { cls: "preference", text: rec.female_clinician ? t.prefYes : t.prefNo }));
   }
   const visits = rec.encounters.filter((e) => (e.raised || e.outcome) && (!e.date_given || e.date <= rec.today));
+  // Her answer to "Have you seen a doctor about this before?": a skip is "not asked".
+  if (t.pastVisitsLine[rec.past_visits]) body.append(el("p", { cls: "preference", text: t.pastVisitsLine[rec.past_visits] }));
   if (visits.length) {
     const list = el("div", { cls: "visits" });
     for (const e of visits) {
@@ -717,6 +755,10 @@ function renderPrint(rec) {
         el("td", { dir: "auto", text: e.outcome ? `“${e.outcome}”` : "" }),
         el("td", { text: yn(e.examined) }), el("td", { text: yn(e.imaging) }), el("td", { text: yn(e.referred) })))));
     body.push(el("section", { cls: "p-group" }, el("h2", { text: t.historyTitle }), table));
+  }
+  if (t.pastVisitsLine[rec.past_visits]) {
+    body.push(el("section", { cls: "p-group" }, visits.length ? null : el("h2", { text: t.historyTitle }),
+      el("p", { cls: "p-quiet", text: t.pastVisitsLine[rec.past_visits] })));
   }
   // On every printed page: what this is, and what it is not.
   body.push(el("footer", { cls: "p-foot" }, el("p", { text: t.printFooter }),
@@ -960,7 +1002,11 @@ function appendDecision(li, d, live, after, prev = []) {
   // Choices are offered in the latest reply only, and only once no question
   // is left: one ask at a time.
   const c = live && !d.prompts.length ? choices[0] : null;
-  if (c) {
+  if (c && c.id === "past_visit") {
+    // One past visit, as a form: her words kept as she types them.
+    li.append(el("div", { cls: "choice" }, el("p", { cls: "choice-prompt", text: c.prompt, dir: "auto" }), visitForm()));
+    if (more > 0) li.append(el("p", { cls: "hint", text: t.chooseMore(more) }));
+  } else if (c) {
     const card = el("div", { cls: "choice" }, el("p", { cls: "choice-prompt", text: c.prompt, dir: "auto" }));
     const row = el("div", { cls: "choice-options" });
     for (const o of c.options) {
@@ -991,6 +1037,63 @@ function clearContext() {
   $("context").hidden = true;
 }
 
+// One past visit. Every field but "who" may be left blank: a blank date is
+// "date not given", a blank flag is "not recorded", never guessed. What she
+// raised and what she was told are kept in her words, as she types them.
+function visitForm() {
+  const t = T();
+  const form = el("form", { cls: "about-form visit-form", attrs: { novalidate: "" } });
+  const field = (labelText, input) => el("label", { cls: "about-field" },
+    el("span", { cls: "about-label", text: labelText }), input);
+  const when = el("input", { attrs: { type: "month", max: state.record.today.slice(0, 7) } });
+  const who = el("input", { attrs: { type: "text", maxlength: "200", placeholder: t.visitWhoHint, autocomplete: "off" } });
+  const raised = el("textarea", { attrs: { rows: "2", maxlength: "2000" } });
+  const told = el("textarea", { attrs: { rows: "2", maxlength: "2000" } });
+  for (const box of [who, raised, told]) box.dir = "auto";
+  const flag = () => el("select", {},
+    el("option", { text: t.visitNotSure, attrs: { value: "" } }),   // stored as not recorded
+    el("option", { text: t.yn.yes, attrs: { value: "yes" } }),
+    el("option", { text: t.yn.no, attrs: { value: "no" } }));
+  const examined = flag(), imaging = flag(), referred = flag();
+  const another = el("button", { cls: "choice-btn", text: t.visitSaveAnother, attrs: { type: "button" } });
+  const last = el("button", { cls: "choice-btn", text: t.visitSaveLast, attrs: { type: "submit" } });
+  const none = el("button", { cls: "choice-btn quiet", text: t.visitNoMore, attrs: { type: "button" } });
+  const wide = (node) => { node.classList.add("wide"); return node; };
+  form.append(field(t.visitFields.when, when), field(t.visitFields.who, who),
+    wide(field(t.visitFields.raised, raised)), wide(field(t.visitFields.told, told)),
+    field(t.visitFields.examined, examined), field(t.visitFields.imaging, imaging),
+    field(t.visitFields.referred, referred),
+    el("div", { cls: "choice-options" }, last, another, none));
+  const yn = (s) => (s.value === "yes" ? true : s.value === "no" ? false : null);
+  const buttons = [another, last, none];
+  const send = async (save, done) => {
+    if (save && !who.value.trim()) { showError(t.visitWhoNeeded); who.focus(); return; }
+    buttons.forEach((b) => { b.disabled = true; });
+    showError("");
+    try {
+      if (save) {
+        await api("POST", "/encounter", { date: when.value || null, clinician: who.value.trim(),
+          raised: raised.value.trim(), outcome: told.value.trim(),
+          examined: yn(examined), imaging: yn(imaging), referred: yn(referred) });
+      }
+      if (done) await api("POST", "/consent", { topic: "past_visits", choice: "done" });
+      state.lastMessage = null;
+      state.thread.push({ who: "agent", ack: save ? (done ? "ackVisitLast" : "ackVisitAnother") : "ackVisitsDone" });
+      await refresh();
+      agentSays(state.plan);
+      renderThread();
+      revealAfterReply(state.plan);
+    } catch (err) {
+      buttons.forEach((b) => { b.disabled = false; });
+      showError(err.message);
+    }
+  };
+  form.addEventListener("submit", (e) => { e.preventDefault(); send(true, true); });
+  another.addEventListener("click", () => send(true, false));
+  none.addEventListener("click", () => send(false, true));
+  return form;
+}
+
 async function answerChoice(id, value, row, button) {
   for (const b of row.querySelectorAll("button")) b.disabled = true;
   button.classList.add("chosen");
@@ -1000,6 +1103,9 @@ async function answerChoice(id, value, row, button) {
     if (id === "sensitive_questions") {
       await api("POST", "/consent", { topic: id, choice: value });
       state.thread.push({ who: "agent", ack: value === "yes" ? "ackYes" : "ackDeclined" });
+    } else if (id === "past_visits") {
+      await api("POST", "/consent", { topic: id, choice: value });
+      state.thread.push({ who: "agent", ack: { yes: "ackVisitsYes", no: "ackVisitsNo", skipped: "ackVisitsSkipped" }[value] });
     } else {
       await api("POST", "/preference", { female_clinician: value === "yes" });
       state.thread.push({ who: "agent", ack: "ackPreference" });

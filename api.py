@@ -228,12 +228,27 @@ def narrative_in(body: dict) -> dict:
     return out
 
 
+def _when(body: dict, name: str, problems: list) -> date | str | None:
+    """A visit's date: a day (YYYY-MM-DD) or, roughly, a month (YYYY-MM),
+    kept as she gave it. Not in the future: it is a past visit."""
+    value = body.get(name)
+    if isinstance(value, str) and store.MONTH.fullmatch(value):
+        if value > date.today().isoformat()[:7]:
+            problems.append((name, "must not be after this month"))
+            return None
+        return value
+    if isinstance(value, str) and len(value) == 7:
+        problems.append((name, "must be a date, YYYY-MM-DD, or a month, YYYY-MM"))
+        return None
+    return _date(body, name, problems)
+
+
 def encounter_in(body: dict) -> dict:
     problems: list = []
     fields = {"clinician", "date", "raised", "outcome", "examined", "imaging", "referred"}
     _only(body, fields, problems)
     out = {"clinician": _text(body, "clinician", problems, required=True, low=1, high=200),
-           "date": _date(body, "date", problems),
+           "date": _when(body, "date", problems),
            "raised": _text(body, "raised", problems),
            "outcome": _text(body, "outcome", problems),
            **{k: _flag(body, k, problems) for k in ("examined", "imaging", "referred")}}
@@ -276,9 +291,11 @@ def post_consent(body: dict) -> dict:
     _only(body, {"topic", "choice"}, problems)
     topic = _text(body, "topic", problems, required=True, low=1, high=64)
     choice = _text(body, "choice", problems, required=True, low=1, high=32)
-    if not problems and (topic != store.SENSITIVE or choice not in store.CONSENT_CHOICES):
-        problems.append(("choice", f"must be one of {list(store.CONSENT_CHOICES)} "
-                                   f"for topic {store.SENSITIVE}"))
+    if not problems and topic not in store.TOPICS:
+        problems.append(("topic", f"must be one of {list(store.TOPICS)}"))
+    elif not problems and choice not in store.TOPICS[topic]:
+        problems.append(("choice", f"must be one of {list(store.TOPICS[topic])} "
+                                   f"for topic {topic}"))
     if problems:
         raise Invalid(problems)
     with closing(_connect()) as conn:

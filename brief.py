@@ -323,12 +323,24 @@ def preference_section(female_clinician: bool | None) -> Section | None:
         else "She has no preference about the clinician's gender."),),))
 
 
-def history_section(counts: str, encounters: Iterable) -> Section:
+# Her answer to "Have you seen a doctor about this before?", said as she gave
+# it. A skip is a choice, not silence: "not asked", never "none".
+PAST_VISITS_LINE = {
+    "no": "Past appointments: she said she has not seen a doctor about this before.",
+    "skipped": "Past appointments: not asked (she chose to skip this question).",
+}
+
+
+def history_section(counts: str, encounters: Iterable,
+                    past_visits: str | None = None) -> Section:
     """Her appointments. The clinician's words are quoted and attributed.
 
     `encounters` are store.Encounter rows: date, clinician, raised, outcome.
+    `past_visits` is her answer to the past-appointments question, if any.
     """
     lines: list[Line] = [(_system(f"Appointment history: {counts}"),)]
+    if past_visits in PAST_VISITS_LINE:
+        lines.append((_system(PAST_VISITS_LINE[past_visits]),))
     for e in encounters:
         line: list[Segment] = [_system(f"  {e.date or 'date not given'}, ")]
         if e.raised.strip():

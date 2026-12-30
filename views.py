@@ -119,5 +119,7 @@ def record(conn: sqlite3.Connection, today: date | None = None,
         "not_asked_reason": rec.not_asked_reason(),
         "not_asked_choice": rec.not_asked_choice or None,   # which decline she chose
         "sensitive_consent": obs.sensitive_consent,
+        # "Have you seen a doctor about this before?": yes | no | skipped | done
+        "past_visits": obs.past_visits,
         "female_clinician": obs.female_clinician,
     }
