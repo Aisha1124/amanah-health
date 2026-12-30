@@ -1,0 +1,20 @@
+Amanah Health: cost of one typical narrative, model on
+Measured 2026-12-30 at commit d4690c4, by `python measure_cost.py`.
+Model: gpt-4o-mini, temperature 0. Prices: $0.15 per 1M input tokens, $0.60 per 1M output tokens (run_pipeline.PRICE_INPUT / PRICE_OUTPUT).
+One fresh empty record; the narrative below, three sentences, no question open.
+
+narrative: My periods stop me going to work every month. The ache in my lower belly is there even between periods. Sex hurts deep inside.
+
+  call 1: guard    prompt_tokens=269    completion_tokens=11
+  call 2: guard    prompt_tokens=271    completion_tokens=11
+  call 3: guard    prompt_tokens=264    completion_tokens=15
+  call 4: extract  prompt_tokens=508    completion_tokens=152
+  calls: 4 (extract 1, guard 3)
+  prompt tokens: 1,312   completion tokens: 189   total: 1,501
+  cost: $0.000310  (at $0.15 per 1M input, $0.60 per 1M output)
+
+CALLS=4
+PROMPT_TOKENS=1312
+COMPLETION_TOKENS=189
+UNREPORTED=0
+USD=0.000310

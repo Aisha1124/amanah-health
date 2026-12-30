@@ -1,5 +1,7 @@
 # Amanah Health
 
+[![tests](https://github.com/Aisha1124/amanah-health/actions/workflows/tests.yml/badge.svg)](https://github.com/Aisha1124/amanah-health/actions/workflows/tests.yml)
+
 A woman describes her endometriosis symptoms in her own words, in English
 or Arabic. The agent records only what she said, quoted verbatim and checked
 against the NICE NG73 criteria; it never diagnoses, stages, scores risk or
@@ -131,6 +133,7 @@ A model may propose; deterministic code disposes.
 | `sample_record.py` | The synthetic sample, seeded through the real pipeline |
 | `probes.py` | The "Try to break it" probes on the page |
 | `run_eval.py`, `compare_eval.py`, `heldout.py` | Held-out evaluation |
+| `measure_cost.py` | Measures one narrative's model cost; writes `cost_measured.txt` |
 | `static/` | The page: `index.html`, `app.js`, `style.css` |
 | `tests/` | 678 tests, standard-library `unittest` |
 
@@ -143,7 +146,7 @@ A model may propose; deterministic code disposes.
 | Held-out integrity failures | **0**: no recorded finding whose quote is not in her text |
 | Held-out recall | **73%** (11 of 15 expected findings), rules and model together, at 46 |
 | Held-out invented findings | **7** with rules and model together, at 46 (see below) |
-| Cost per narrative | **$0.000267**, gpt-4o-mini, model guard and extractor on |
+| Cost per narrative | **$0.000310** for a three-sentence narrative, gpt-4o-mini, model guard and extractor on: 4 calls, 1,501 tokens. Measured at commit d4690c4 by `python measure_cost.py`; recorded in `cost_measured.txt` |
 
 **Held-out evaluation.** Ten narratives with 15 expected findings, run
 with `python compare_eval.py --model` (gpt-4o-mini, temperature 0), once
@@ -197,8 +200,10 @@ What changed between the runs, and what this set can and cannot tell you:
   (her replies to the agent's questions, changed in 31–34) or the guard.
 
 **Cost.** Without a key the cost is $0. With one, the guard makes one call
-per sentence and the extractor one per message. So cost grows with length:
-a one-sentence message measured $0.000122.
+per sentence and the extractor one per message, so cost grows with length.
+`cost_measured.txt` has the measured three-sentence narrative call by call
+(three guard calls of about 270 prompt tokens each, one extractor call of
+about 660 tokens); re-run it with `python measure_cost.py`.
 
 ## Integrating with a clinic system
 

@@ -1,0 +1,22 @@
+name: tests
+
+# The full suite on every push, with no OPENAI_API_KEY: the rules-only path,
+# which is what runs when there is no key. Standard library only; nothing to
+# install.
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      OPENAI_API_KEY: ""
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run the test suite
+        run: python -m unittest discover -s tests
