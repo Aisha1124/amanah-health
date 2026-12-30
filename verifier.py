@@ -349,7 +349,10 @@ def on_item(item: TrackedItem, norm: str) -> bool:
 #     lone "yes" or "no" with nothing else answers nothing there. Anything
 #     more is her answer in her own words ("no not even a single moment"),
 #     a leading yes or no included, and is reported against that item,
-#     quoted whole: its first sentence, as she wrote it.
+#     quoted whole: its first sentence, as she wrote it. UNLESS her words
+#     clearly belong to another item (belongs_elsewhere): then they are
+#     stored against that item by the usual rules, and the question stays
+#     open. Nothing is recorded that she did not say.
 #
 # Cyclicity is still read from her words only.
 
@@ -402,6 +405,19 @@ def answer_quote(item: TrackedItem, source: str) -> str:
     return source.strip()
 
 
+def belongs_elsewhere(item: TrackedItem, source: str) -> bool:
+    """True if any sentence of her message is about a symptom item: one of
+    the tracked items that is not itself an open question (on_item, the same
+    test every candidate passes). The open questions overlap by nature:
+    "since I was 14" is how long AND how old, and is still her answer."""
+    others = [o for o in TrackedItem if o is not item and o not in OPEN_QUESTIONS]
+    for m in _SENTENCE.finditer(source):
+        norm = normalise(m.group(0))
+        if any(on_item(other, norm) for other in others):
+            return True
+    return False
+
+
 def answer_presence(item: TrackedItem, source: str,
                     answering: TrackedItem | None) -> Presence | None:
     """REPORTED or DENIED if her message answers the question asked about
@@ -413,6 +429,12 @@ def answer_presence(item: TrackedItem, source: str,
         return Presence.UNKNOWN   # first: "no idea" must never read as "no"
     if item in OPEN_QUESTIONS:
         if not reply or _LONE.fullmatch(reply):
+            return None
+        # Words that clearly belong to another item are about that item, not
+        # an answer to this question: "My periods hurt every month", sent
+        # while "How long have you had these symptoms?" is open, is period
+        # pain. It goes to the item it matches; this question stays open.
+        if belongs_elsewhere(item, source):
             return None
         return Presence.REPORTED   # a worded answer reports; it denies nothing
     if item not in YES_NO_QUESTIONS:

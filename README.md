@@ -45,11 +45,66 @@ A model may propose; deterministic code disposes.
   with how many times she said them. Items with no answer yet are named
   together.
 
+## Integrating with a clinic system
+
+Another agent, or a clinic's own AI system, reads her record and her brief
+through an MCP server: JSON-RPC 2.0 over stdio, one message per line
+(protocol versions 2025-06-18, 2025-03-26, 2024-11-05). The server runs on
+the standard library and makes no model calls.
+
+```
+python mcp_record.py --db PATH      # her record (default $AMANAH_DB, else ./amanah.db)
+python mcp_rubric.py                # the NICE NG73 criteria, read-only
+```
+
+Every call must name the rule that asked for it, in `requested_by`, as a
+dotted rule id such as `clinic.read_with_consent`. A call without one, or
+with a malformed one, is refused before the tool runs. Every call is logged
+to stderr with the tool, the requesting rule and whether it is read-only.
+The log carries the lengths of her words, never the words themselves.
+`requested_by` is what the caller declares; it is logged, not
+authenticated. Access control is whoever starts the process: it runs
+locally on stdio and reads her record with her permission.
+
+Read-only tools:
+
+| Tool | Returns |
+|---|---|
+| `read_findings` | `{"findings": [...]}`: item, label, NICE source, presence (`reported`, `denied`, `unknown`), her verbatim quote, cyclicity, and whether it answered a question |
+| `read_encounters` (`as_of`) | `{"encounters": [...]}`: date (or not given), clinician, what she raised, what she was told, whether she was examined, imaged, referred |
+| `read_cycles` | `{"period_starts": [...]}` |
+| `read_brief` (`as_of`) | `{"brief": "..."}`: the brief exactly as a clinician sees it, scope-checked before it is returned |
+
+Append-only tools:
+
+| Tool | Returns |
+|---|---|
+| `append_narrative` (`narrative`, `candidates`, `on`) | the findings stored, every candidate dropped and why (including the client's own), any refusals, and clinician reports sent to encounters. A rule-urgent symptom stores nothing. |
+| `append_encounter` | `{"stored", "id", "date_given"}` |
+| `append_period_start` | `{"stored", "id"}` |
+
+There is no update tool and no delete tool, and a test proves that neither
+exists. The database refuses every UPDATE and DELETE by trigger anyway. A
+finding can only enter through `append_narrative`, under the same
+verbatim-quote contract as the page, so a client cannot write a quote that
+is not in the narrative it sent. `mcp_rubric.py` exposes `rubric_info`,
+`list_criteria`, `get_criterion` and `find_criteria`, all read-only.
+
+Reading a brief, as one line each way:
+
+```
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_brief","arguments":{"requested_by":"clinic.read_with_consent"}}}
+```
+
+The demo page gives each browser its own temporary record. The MCP servers
+read a configured record (`--db` or `AMANAH_DB`), not those demo records.
+
 ## Measured
 
 | | |
 |---|---|
-| Tests | **479**, standard-library `unittest` (`python -m unittest discover -s tests`) |
+| Tests | **505**, standard-library `unittest` (`python -m unittest discover -s tests`) |
 | Dependencies | **0**. Standard library only; no requirements file. |
 | Held-out integrity failures | **0**: no recorded finding whose quote is not in her text |
 | Held-out recall | **73%** (11 of 15 expected findings), rules and model together |
@@ -88,7 +143,9 @@ a one-sentence message measured $0.000122.
   the model on): real quotes of hers placed under an item the labels did
   not expect.
 - **Answers to the agent's questions** use a closed list: a bare yes or no
-  for yes/no questions, or her own words for the three open ones.
+  for yes/no questions, "I don't know" for any question, or her own words
+  for the three open ones. Words that clearly belong to another item are
+  stored there, and the open question is left unanswered.
 - **A failed model call** falls back to rules silently. The guard's model
   column then still shows "allowed", as if the model had answered.
 - **Arabic:** the page is fully Arabic, but the downloaded text brief is in

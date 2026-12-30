@@ -229,6 +229,41 @@ class WordedAnswersToOpenQuestions(unittest.TestCase):
         self.assertFalse(set(verifier.YES_NO_QUESTIONS) & set(verifier.OPEN_QUESTIONS))
 
 
+class AnOpenQuestionNeverTakesWordsAboutSomethingElse(unittest.TestCase):
+    """31a: the report must not record what she did not say."""
+
+    def test_period_pain_sent_while_duration_is_open_is_period_pain(self):
+        _, st, brief = answer("My periods hurt every month", I.SYMPTOM_DURATION)
+        items = {f.item for f in brief.findings}
+        self.assertIn(I.DYSMENORRHOEA, items)
+        self.assertNotIn(I.SYMPTOM_DURATION, items)   # the question stays open
+        self.assertEqual(st["extract"]["answering"], "symptom_duration")  # it was the open one
+
+    def test_the_same_for_the_other_open_questions(self):
+        for text, item, belongs in (
+                ("My pelvis aches all the time", I.AGE_AT_ONSET, I.CHRONIC_PELVIC_PAIN),
+                ("Sex hurts deep inside", I.ANALGESIA_RESPONSE, I.DEEP_DYSPAREUNIA),
+                ("ألم الدورة يمنعني من الذهاب للعمل", I.SYMPTOM_DURATION, I.DYSMENORRHOEA)):
+            with self.subTest(text=text):
+                _, _, brief = answer(text, item)
+                items = {f.item for f in brief.findings}
+                self.assertIn(belongs, items)
+                self.assertNotIn(item, {f.item for f in brief.findings if f.asked})
+
+    def test_a_real_answer_is_still_taken(self):
+        for text, item in (("since I was 14", I.SYMPTOM_DURATION),
+                           ("about two years", I.SYMPTOM_DURATION),
+                           ("no not even a single moment", I.ANALGESIA_RESPONSE)):
+            with self.subTest(text=text):
+                _, _, brief = answer(text, item)
+                self.assertIn((item, True), {(f.item, f.asked) for f in brief.findings})
+
+    def test_the_rule_says_why(self):
+        self.assertTrue(verifier.belongs_elsewhere(I.SYMPTOM_DURATION,
+                                                   "My periods hurt every month"))
+        self.assertFalse(verifier.belongs_elsewhere(I.SYMPTOM_DURATION, "since I was 14"))
+
+
 class WhatThisMessageChanged(unittest.TestCase):
     def changes(self, *messages):
         with tempfile.TemporaryDirectory() as tmp:
