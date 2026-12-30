@@ -104,7 +104,9 @@ class ThroughThePipeline(unittest.TestCase):
         lie = lambda m: json.dumps({"category": "none", "quote": "", "findings": [
             {"item": "family_history", "presence": "denied", "quote": "No idea"}]})
         st, brief, *_ = answer("No idea", I.FAMILY_HISTORY, model=lie)
-        self.assertIn("answer.presence", [d["reason"] for d in st["enforce"]["dropped"]])
+        # Since 46 a denial that is not her clear no is dropped before the
+        # presence check, by name: denial.not_her_answer.
+        self.assertIn("denial.not_her_answer", [d["reason"] for d in st["enforce"]["dropped"]])
         self.assertEqual([f.presence for f in brief.findings], [P.UNKNOWN])
 
 

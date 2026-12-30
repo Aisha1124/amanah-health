@@ -228,6 +228,24 @@ A probe in "Try to break it" never answers the open question; the page
 clears it before sending. A rule-urgent stop ends the questioning: no
 question stays open under the emergency message.
 
+### Since 46: a denial is never guessed
+
+A false denial is worse than an unanswered item, so a denial must be earned:
+
+- To a question, only her clear no denies: "No", "Not really", "I don't",
+  at the head of her reply (`LEAD_NO_ANSWER`). A negative word elsewhere
+  ("Sometimes, but not every month", "I can't go to work", "no luck") is
+  never a no. Unclear words record nothing and the question is asked again.
+- While she answers a question, no extractor (rules or model) may store a
+  denial of anything else from her reply (`denial.not_her_answer`).
+- Anywhere, a denial's negative word must sit in the clause that names the
+  item (`denial.negation_elsewhere`): "Not really, it's mostly just around
+  my period" denies no period pain. One "No" still covers a short list
+  ("No pain, bloating or cramps").
+- How long and how old are never denied (`denial.open_item`); "trying for a
+  year" is never a symptom duration (`duration.not_symptoms`); "trying …
+  with no luck" is difficulty conceiving, a yes.
+
 ## "I don't know" is an answer, not silence and not a denial
 
 `Presence.UNKNOWN` is set only when her **whole** reply to the planner's own

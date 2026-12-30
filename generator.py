@@ -166,7 +166,12 @@ def _the_answer_once(findings: tuple[Finding, ...]) -> tuple[tuple[Finding, ...]
     kept, dropped = [], []
     for f in findings:
         reason = None
-        if not f.asked:
+        # The same item in words inside a fuller answer: the fuller answer is
+        # her answer (a part of it is marked "when asked" too, since 46).
+        if any(a is not f and a.item is f.item and within(f, a)
+               and len(a.source_quote) > len(f.source_quote) for a in answers):
+            reason = "answer.duplicate"
+        elif not f.asked:
             if any(a.item is f.item and within(f, a) for a in answers):
                 reason = "answer.duplicate"
             elif any(a.item in questions.OPEN and a.item is not f.item and within(f, a)

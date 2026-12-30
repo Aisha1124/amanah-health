@@ -424,7 +424,7 @@ _NON_ANSWER = re.compile(
     r"|السلام عليكم|حسنا|يعطيك العافيه)")
 # A reply that leads with its answer.
 _LEAD_YES = re.compile(r"(yes|yeah|yep|yup|definitely|نعم|ايوه|ايوا|ايه|اكيد|بلي)\b")
-_LEAD_NO = re.compile(r"(no|nope|nah|not really|لا|لاء|كلا)\b")
+_LEAD_NO = re.compile(r"(no|nope|nah|not really|ليس حقا|ليس فعلا|مش فعلا|لا|لاء|كلا)\b")
 _NEGATION = re.compile(
     rf"\b(not|never|no|none|nothing|don{_APOS}t|doesn{_APOS}t|didn{_APOS}t|isn{_APOS}t|"
     rf"aren{_APOS}t|haven{_APOS}t|hasn{_APOS}t|wasn{_APOS}t|weren{_APOS}t|won{_APOS}t|"
@@ -483,6 +483,62 @@ NOT_TRYING = re.compile(
     r"|\bno plans?\b|\bnot yet\b|\bnot (at the moment|right now|for now)\b"
     r"|(لا|ما|مش|مو|لم|لسنا|لست)\s*(نحاول|احاول|بنحاول|بحاول|نخطط|اخطط|حاولنا|حاولت|نفكر|افكر)"
     r"|ليس الان|مو الحين|مش دلوقتي|ليس بعد|مو بعد|مش لسه")
+
+
+# A clause: her words between commas, semicolons, dashes, "but", "though".
+# Not "and": "no pain during and after sex" is one denial, not two halves.
+_CLAUSE_BREAK = re.compile(r"[,;:،؛—–]|\s-\s|\b(but|though|although|except)\b|\s(لكن|بس|الا)\s")
+_TRYING_FOR = re.compile(r"\b(trying|tried|ttc|pregnan\w*|conceiv\w*|a baby)\b"
+                         r"|نحاول|حاولنا|بنحاول|الحمل|حمل|انجاب")
+
+
+_LIST_PART = 4   # words: "bloating or cramps" continues a list, not a new clause
+
+
+def clauses(text: str) -> list[str]:
+    """Her words split into clauses. A short part after a comma continues
+    the list before it, so one negation covers the list ("No pain, bloating
+    or cramps"); a contrast word ("but") always starts a new clause."""
+    out: list[str] = []
+    pos = 0
+    for m in _CLAUSE_BREAK.finditer(text + ","):
+        part = text[pos:m.start()]
+        pos = m.end()
+        if not part.strip():
+            continue
+        contrast = m.group(1) or m.group(2)
+        if out and not out[-1].endswith("\x00") and len(part.split()) <= _LIST_PART:
+            out[-1] += "," + part
+        else:
+            out.append(part)
+        if contrast:
+            out[-1] += "\x00"   # nothing after a contrast word joins this clause
+    return [c.rstrip("\x00") for c in out]
+
+
+# Trying to conceive, without success: difficulty conceiving, a yes to the
+# infertility question, even though "no luck" carries a negative word.
+TRYING_HARD = re.compile(
+    r"\b(trying|tried|ttc)\b.*\b(no luck|nothing|not happen\w*|hasn'?t happened|"
+    r"struggl\w*|difficult\w*|hard|can'?t|couldn'?t|unable|haven'?t been able|"
+    r"for (about |over |nearly |almost )?(a|an|one|two|three|four|five|\d+|a few|several) "
+    r"(years?|months?))\b"
+    r"|\bno luck\b|\b(can'?t|couldn'?t|unable to|struggl\w* to|haven'?t been able to) "
+    r"(get|getting|fall|falling) pregnant\b"
+    r"|(نحاول|حاولنا|بنحاول|نجرب).*(بدون|دون|لم|ما|صعب|منذ|من سنه|سنه|سنتين|اشهر|شهور)"
+    r"|(لم|ما|مش) (احمل|اقدر احمل|يحصل حمل|يحدث حمل)|صعوبه في الحمل")
+
+# The head of a reply that is a no to the question asked: a no word, or a
+# negative pronoun-verb, at the very start of her first clause. Not "no idea"
+# (she does not know), not "no luck", not "I'm not sure".
+LEAD_NO_ANSWER = re.compile(
+    rf"(no|nope|nah|not really|not at all|not usually|not much|never|none|"
+    rf"nothing like that|i don{_APOS}t|i do not|i haven{_APOS}t|i have not|i{_APOS}m not|"
+    rf"i am not|it doesn{_APOS}t|it does not|it isn{_APOS}t|it{_APOS}s not|it is not|"
+    rf"it hasn{_APOS}t|they don{_APOS}t|they haven{_APOS}t|nobody|no one|not that)"
+    rf"(?! (idea|clue|luck|sure|certain|one has|doctor|way|longer|i know|that i know))\b"
+    r"|(ليس حقا|ليس فعلا|ليس تماما|مش فعلا|مش حقيقي|مو فعلا|مو صراحه|مش كتير|مو كثير|ليس كثيرا"
+    r"|لا|لاء|كلا|ابدا|ما عندي|ما في|ليس عندي|ليس لدي|لا يوجد|مافي)(?= |$|،|,)(?! (اعرف|ادري|اذكر|متاكده))")
 
 
 def first_sentence(source: str) -> str:
@@ -579,25 +635,35 @@ def read_reply(item: TrackedItem, source: str) -> Presence | None:
         return Presence.REPORTED if _TIME_WORDS.search(first) else None
     if item not in YES_NO_QUESTIONS:
         return None
-    if item is I.INFERTILITY and NOT_TRYING.search(first):
-        return Presence.UNKNOWN   # "not trying at the moment": not a denial
+    if item is I.INFERTILITY:
+        # "Trying for a year with no luck" is difficulty conceiving: a yes,
+        # whatever negative words it carries.
+        if TRYING_HARD.search(first):
+            return Presence.REPORTED
+        if NOT_TRYING.search(first):
+            return Presence.UNKNOWN   # "not trying at the moment": not a denial
     if _YES.fullmatch(reply):
         return Presence.REPORTED
     if _NO.fullmatch(reply):
         return Presence.DENIED
     if _LEAD_YES.match(first):
         return Presence.REPORTED
-    if _LEAD_NO.match(first):
+    # A denial needs an unambiguous no that answers the question: "No",
+    # "Not really", "I don't", at the head of her reply's first clause
+    # ("Not really, it's mostly just around my period" says no to THIS
+    # question). A negative word anywhere else is never a no: "Sometimes,
+    # but not every month" is not one, nor "I can't go to work".
+    if LEAD_NO_ANSWER.match(first):
         return Presence.DENIED
-    # "I can't go to work", "it never goes away": that negation belongs to the
-    # work or the persistence, not to her answer (as in the rule extractor).
     words = PERSISTENT.sub(" ", DAILY_LIFE.sub(" ", first))
-    if _NEGATION.search(words):
-        return Presence.DENIED
     if _FREQUENT.search(words):
         return Presence.REPORTED
     if item in PAIN_QUESTIONS and _PAIN.search(words):
         return Presence.REPORTED
+    if item is I.DYSMENORRHOEA and DAILY_LIFE.search(first):
+        return Presence.REPORTED   # "I can't go to work": the question asks just that
+    # Not a clear yes or no: nothing is recorded, and the question is asked
+    # again in plainer words (answer.not_yes_no). Never a guessed denial.
     return None
 
 
@@ -669,6 +735,28 @@ def verify_one(candidate: Any, source: str,
     answer = answer_presence(item, source, answering)
     whole = answer is not None and \
         bare_reply(original) == bare_reply(answer_quote(item, source))
+    # While she answers a question, the only denial her reply can carry is
+    # her clear no to THAT question (read_reply). Never a denial of another
+    # item, never one guessed from a negative word: a false denial is worse
+    # than an unanswered item.
+    if answering is not None and presence is Presence.DENIED and \
+            not (whole and answer is Presence.DENIED):
+        return Dropped(candidate, "denial.not_her_answer")
+    if presence is Presence.DENIED and not whole:
+        # How long and how old are a time or an age; they are not denied.
+        if item in OPEN_QUESTIONS and item is not I.ANALGESIA_RESPONSE:
+            return Dropped(candidate, "denial.open_item")
+        # Negation is scoped to its clause: the negative word must be in the
+        # clause that names the item. "Not really, it's mostly just around my
+        # period": the period clause carries no negation, so it denies nothing.
+        if not any(on_item(item, normalise(c)) and _NEGATION.search(normalise(c).replace("’", "'"))
+                   for c in clauses(original)):
+            return Dropped(candidate, "denial.negation_elsewhere")
+    # "Trying for about a year": how long she has been trying to conceive,
+    # never how long she has had symptoms.
+    if item is I.SYMPTOM_DURATION and not whole and \
+            _TRYING_FOR.search(normalise(original)):
+        return Dropped(candidate, "duration.not_symptoms")
     if answer is not None and item in YES_NO_QUESTIONS and not whole:
         return Dropped(candidate, "answer.partial")
     if whole:
@@ -697,7 +785,11 @@ def verify_one(candidate: Any, source: str,
         return Dropped(candidate, "quote.clinical_claim")
     # Never the candidate's value: derived from her words. verify() logs a
     # claimed value her words do not support as cyclicity.unsupported.
-    return Finding(item, presence, original, cycle_of(normalise(original)))
+    # Words about the very item she was asked about are her answer to it, so
+    # the brief says "when asked" and shows the question ("My aunt has it I
+    # think", to the family question).
+    return Finding(item, presence, original, cycle_of(normalise(original)),
+                   asked=item is answering)
 
 
 def verify(candidates: Iterable[Any], source: str,

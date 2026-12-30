@@ -469,9 +469,11 @@ class OncePerItem(unittest.TestCase):
         self.assertNotIn("I can’t go to work when my period comes", quotes)
 
     def test_different_presence_is_never_merged(self):
-        her = "Sex hurts deep inside."
+        # Both presences in her words. (A denial of words with no negation,
+        # "Sex hurts deep inside", is now dropped outright: 46.)
+        her = "Sex hurts deep inside. Sex doesn't hurt now."
         result = generator.generate(her, model=model_returning(
-            cand("deep_dyspareunia", her, presence="denied")))
+            cand("deep_dyspareunia", "Sex doesn't hurt now", presence="denied")))
         self.assertEqual({f.presence for f in result.brief.findings
                           if f.item is I.DEEP_DYSPAREUNIA},
                          {P.REPORTED, P.DENIED})
