@@ -116,6 +116,8 @@ class ArabicChrome(unittest.TestCase):
 
     def test_every_arabic_string_is_arabic_or_an_identifier(self):
         for text in self.strings():
+            if re.fullmatch(r"[a-z_]+\.[a-z_]+", text):
+                continue  # a rule id, used as a key: never shown as prose
             with self.subTest(text=text):
                 self.assertLessEqual(set(re.findall(r"[A-Za-z]+\w*", text)), self.IDENTIFIERS)
 

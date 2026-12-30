@@ -76,6 +76,13 @@ const STR = {
     proposedBy: { model: "the model proposed", rules: "the rules proposed", both: "both extractors proposed", any: "proposed" },
     herActual: "her actual words", nothingKept: "nothing proposed, nothing kept",
     appended: (n) => `${n} appended`, appendOnly: "APPEND-ONLY",
+    nothingStored: "Nothing stored",
+    whyNothing: {
+      "store.all_dropped": (w) => `${w.proposed} proposed, and every one was dropped at enforce, for the reasons shown there.`,
+      "answer.open_question": () => "This question needs an answer in your own words, such as how long or how old. A yes or no does not answer it.",
+      "answer.not_yes_no": () => "Not a plain yes or no, and none of the words matched one of the twelve items.",
+      "store.no_item_matched": () => "None of the words matched one of the twelve items.",
+    },
     rows: (b, a) => `entries ${b.entries} → ${a.entries} · encounters ${b.encounters} → ${a.encounters}`,
     reportsAppended: (n) => `${n} clinician report${n === 1 ? "" : "s"} appended to encounters, date not given`,
     apptAppended: (d) => `appointment appended for ${d}`, apptNotAfter: (d) => `appointment ${d} is not after today: not added`,
@@ -151,6 +158,13 @@ const STR = {
     proposedBy: { model: "اقترح النموذج", rules: "اقترحت القواعد", both: "اقترح كلاهما", any: "اقتُرح" },
     herActual: "كلماتها الفعلية", nothingKept: "لم يُقترح شيء، ولم يُحفظ شيء",
     appended: (n) => `أُضيف ${n}`, appendOnly: "إضافة فقط",
+    nothingStored: "لم يُحفظ شيء",
+    whyNothing: {
+      "store.all_dropped": (w) => `اقتُرح ${w.proposed}، وأُسقط كلٌّ منها عند الإنفاذ، للأسباب المبيّنة هناك.`,
+      "answer.open_question": () => "هذا السؤال يحتاج إلى إجابة بكلماتكِ، مثل منذ متى أو كم كان عمركِ. لا تكفي نعم أو لا.",
+      "answer.not_yes_no": () => "ليست نعم أو لا صريحة، ولم تطابق أي كلمة أحد المعايير الاثني عشر.",
+      "store.no_item_matched": () => "لم تطابق أي كلمة أحد المعايير الاثني عشر.",
+    },
     rows: (b, a) => `الإدخالات ${b.entries} ← ${a.entries} · المواعيد ${b.encounters} ← ${a.encounters}`,
     reportsAppended: (n) => `أُضيفت ${n} إفادة طبيب إلى المواعيد، دون تاريخ`,
     apptAppended: (d) => `أُضيف موعد في ${d}`, apptNotAfter: (d) => `الموعد ${d} ليس بعد اليوم: لم يُضَف`,
@@ -651,9 +665,13 @@ function enforceBody(stage, result) {
 
 function storeBody(stage) {
   const t = T();
-  const out = [el("div", { cls: "row" }, el("span", { cls: "action", text: t.appended(stage.findings_stored) }),
-                  pill(t.appendOnly, "solid")),
-               el("p", { cls: "mono note", text: t.rows(stage.rows_before, stage.rows_after) })];
+  const why = stage.nothing_stored;
+  const out = [el("div", { cls: "row" }, el("span", { cls: "action",
+                    text: why ? t.nothingStored : t.appended(stage.findings_stored) }),
+                  pill(t.appendOnly, "solid"))];
+  // Never a bare "0 appended": the rule that explains it, in plain words.
+  if (why) out.push(el("p", { cls: "note", text: t.whyNothing[why.rule](why) }), pill(why.rule));
+  out.push(el("p", { cls: "mono note", text: t.rows(stage.rows_before, stage.rows_after) }));
   if (stage.reports_stored) out.push(el("p", { cls: "note", text: t.reportsAppended(stage.reports_stored) }));
   if (stage.appointment) {
     out.push(el("p", { cls: "note", text: stage.appointment.booked ? t.apptAppended(fmtDate(stage.appointment.date))

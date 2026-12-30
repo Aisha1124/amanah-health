@@ -252,11 +252,35 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
         booking = {"date": appointment.isoformat(), "booked": True}
     end({"n": 4, "name": "store", "findings_stored": len(checked.findings),
          "reports_stored": len(reports), "appointment": booking, "today": today.isoformat(),
-         "append_only": True, "rows_before": before, "rows_after": _counts(conn)})
+         "append_only": True, "rows_before": before, "rows_after": _counts(conn),
+         "nothing_stored": (None if checked.findings or reports else
+                            why_nothing(narrative, candidates, answering))})
 
     for stage in brief_stages(conn, today, narrative, on_event, first=5):
         result["stages"].append(stage)
     return finish()
+
+
+def why_nothing(narrative: str, candidates: list,
+                answering: TrackedItem | None) -> dict:
+    """Why a message stored nothing, as a rule id and the facts it tested.
+    "0 appended" alone does not say whether anything was even proposed.
+
+      store.all_dropped      candidates were proposed; enforce dropped them all
+      answer.open_question   she answered a question that needs her own words
+                             (duration, age, painkillers): yes or no says nothing
+      answer.not_yes_no      she answered a yes/no question, but not with a
+                             plain yes or no, and her words name no item
+      store.no_item_matched  no words of hers matched any of the twelve items
+    """
+    item = answering.value if answering else None
+    if candidates:
+        return {"rule": "store.all_dropped", "proposed": len(candidates), "item": item}
+    if answering is not None and answering not in verifier.YES_NO_QUESTIONS:
+        return {"rule": "answer.open_question", "item": item}
+    if answering is not None:
+        return {"rule": "answer.not_yes_no", "item": item}
+    return {"rule": "store.no_item_matched", "item": None}
 
 
 def _counts(conn: sqlite3.Connection) -> dict:
@@ -371,6 +395,8 @@ def _stage_text(p: dict) -> list[str]:
             lines.append(f"  appointment booked for {booking['date']}")
         lines.append(f"  {p['findings_stored']} findings and {p['reports_stored']} "
                      f"clinician reports appended (append-only record)")
+        if p.get("nothing_stored"):
+            lines.append(f"  nothing stored: {p['nothing_stored']['rule']}")
         return lines
     if name == "plan":
         return ["  " + p["text"].replace("\n", "\n  ")]

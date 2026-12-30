@@ -119,6 +119,36 @@ class ThroughThePipeline(unittest.TestCase):
         self.assertEqual({f.item for f in brief.findings}, {I.CHRONIC_PELVIC_PAIN})
 
 
+class NothingStoredSaysWhy(unittest.TestCase):
+    RULES = ("store.all_dropped", "answer.open_question", "answer.not_yes_no",
+             "store.no_item_matched")
+
+    def why(self, text, item=None, model=None):
+        return answer(text, item, model)[1]["store"]["nothing_stored"]
+
+    def test_each_reason(self):
+        self.assertEqual(self.why("yes", I.SYMPTOM_DURATION)["rule"], "answer.open_question")
+        self.assertEqual(self.why("maybe", I.CHRONIC_PELVIC_PAIN)["rule"], "answer.not_yes_no")
+        self.assertEqual(self.why("hello there")["rule"], "store.no_item_matched")
+        lie = lambda m: json.dumps({"category": "none", "quote": "", "findings": [
+            {"item": "dysmenorrhoea", "presence": "reported", "quote": "not her words"}]})
+        why = self.why("hello there", model=lie)
+        self.assertEqual((why["rule"], why["proposed"]), ("store.all_dropped", 1))
+
+    def test_absent_when_something_was_stored(self):
+        self.assertIsNone(self.why("yes", I.CHRONIC_PELVIC_PAIN))
+
+    def test_the_page_words_every_reason_in_both_languages(self):
+        import pathlib
+        js = (pathlib.Path(__file__).resolve().parent.parent / "static" / "app.js"
+              ).read_text(encoding="utf-8")
+        for rule in self.RULES:
+            with self.subTest(rule=rule):
+                self.assertEqual(js.count(f'"{rule}": ('), 2)
+                self.assertIn(rule, run_pipeline.why_nothing.__doc__)
+        self.assertNotIn("${stage.findings_stored} appended", js)
+
+
 class TheBriefSaysWhenAsked(unittest.TestCase):
     def test_rendered_with_her_words_and_when_asked(self):
         brief = generator.ClinicalBrief((Finding(I.CHRONIC_PELVIC_PAIN, P.REPORTED, "yes",
