@@ -103,7 +103,8 @@ class Api(Running):
         status, _, record = self.http("GET", "/record")
         self.assertEqual(status, 200)
         self.assertEqual(record["findings"][0]["quote"], SECRET_WORDS)
-        self.assertEqual(self.http("GET", "/plan")[2]["action"], "ESCALATE")
+        plan = self.http("GET", "/plan")[2]   # no appointment yet: it asks (34)
+        self.assertEqual((plan["action"], plan["needs_appointment"]), ("ASK_NOW", True))
         self.assertIn(SECRET_WORDS, self.http("GET", "/brief")[2]["brief"])
 
     def test_encounter_without_date_is_not_given(self):

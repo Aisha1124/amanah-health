@@ -88,9 +88,9 @@ class Pipeline(PipelineCase):
         self.assertEqual(len(booked), 1)
         self.assertIn("ASK_NOW", text)
 
-    def test_without_appointment_the_plan_escalates(self):
+    def test_without_appointment_the_plan_asks_and_asks_for_the_date(self):
         _, text = self.run_it()
-        self.assertIn("ESCALATE   rule: escalate.no_appointment", text)
+        self.assertIn("ASK_NOW   rule: ask.no_appointment", text)
 
     def test_brief_verified_and_rendered_from_the_record(self):
         _, text = self.run_it()

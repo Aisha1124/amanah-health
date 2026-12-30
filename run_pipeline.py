@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sqlite3
 import sys
 import traceback
@@ -268,27 +269,88 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
     for r in reports:
         store.add_clinician_report(conn, None, r)  # date not given: never today
     booking = None
+    # The date box, else a date in her own words about an appointment.
+    from_words = appointment is None
+    if from_words:
+        appointment = appointment_in_words(narrative, today)
     if appointment and appointment <= today:
         booking = {"date": appointment.isoformat(), "booked": False,
                    "reason": "not after today"}
     elif appointment and store.next_appointment(conn, today) != appointment:
         store.add_encounter(conn, appointment, safety.UNNAMED_CLINICIAN, "", "")
-        booking = {"date": appointment.isoformat(), "booked": True}
+        booking = {"date": appointment.isoformat(), "booked": True, "from_words": from_words}
+    booked = bool(booking and booking["booked"])
     end({"n": 4, "name": "store", "findings_stored": len(checked.findings),
          "reports_stored": len(reports), "appointment": booking, "today": today.isoformat(),
          "append_only": True, "rows_before": before, "rows_after": _counts(conn),
-         "nothing_stored": (None if checked.findings or reports else
+         "nothing_stored": (None if checked.findings or reports or booked else
                             why_nothing(narrative, candidates, answering)),
          "changes": changes(record_before, store.brief(conn)),
-         "history_changed": bool(reports) or bool(booking and booking["booked"])})
+         # a clinician's words added to her past appointments; a booking is
+         # reported on its own ("appointment"), not as history
+         "history_changed": bool(reports)})
 
     # Her reply answered nothing at all: the planner asks that question
     # again, phrased differently, rather than repeating it word for word.
     retry = (answering if answering is not None and not checked.findings and not reports
-             else None)
+             and not booked else None)
     for stage in brief_stages(conn, today, narrative, on_event, first=5, retry=retry):
         result["stages"].append(stage)
     return finish()
+
+
+# --- an appointment date, from her words ---------------------------------------
+# "My next appointment is with my GP on 20 January" books 20 January, as the
+# date box would. Only a sentence that speaks of an appointment or a
+# clinician counts (her period starting "on 3 January" is not an
+# appointment), and only a date after today. Without a year, the next one.
+
+_MONTHS = {m: i for i, names in enumerate((
+    ("jan", "january", "يناير", "كانون الثاني"), ("feb", "february", "فبراير", "شباط"),
+    ("mar", "march", "مارس", "اذار"), ("apr", "april", "ابريل", "نيسان"),
+    ("may", "مايو", "ايار"), ("jun", "june", "يونيو", "حزيران"),
+    ("jul", "july", "يوليو", "تموز"), ("aug", "august", "اغسطس", "اب"),
+    ("sep", "sept", "september", "سبتمبر", "ايلول"), ("oct", "october", "اكتوبر", "تشرين الاول"),
+    ("nov", "november", "نوفمبر", "تشرين الثاني"), ("dec", "december", "ديسمبر", "كانون الاول")), 1)
+    for m in names}
+_MONTH = "|".join(sorted(map(re.escape, _MONTHS), key=len, reverse=True))
+_DAY = r"(?P<d>[0-3]?\d)(?:st|nd|rd|th)?"
+_APPOINTMENT_WORDS = re.compile(
+    r"\b(appointment|appt|booked|see (my|the|a) |seeing (my|the|a) |gp|doctor|dr\b|"
+    r"gyn\w*|consultant|clinic|specialist|nurse|surgery)\b"
+    r"|موعد|موعدي|الطبيب|الطبيبه|طبيبي|طبيبتي|العياده|الدكتور|الدكتوره|المستشفى")
+_DATE_IN_WORDS = (
+    re.compile(r"\b(?P<y>20\d\d)-(?P<m>[01]?\d)-(?P<d>[0-3]?\d)\b"),
+    re.compile(r"\b(?P<d>[0-3]?\d)/(?P<m>[01]?\d)(?:/(?P<y>(20)?\d\d))?\b"),
+    re.compile(rf"\b{_DAY}(?: of)? (?P<mn>{_MONTH})\b(?:,? (?P<y>20\d\d))?"),
+    re.compile(rf"\b(?P<mn>{_MONTH}) {_DAY}\b(?:,? (?P<y>20\d\d))?"),
+    re.compile(rf"(?P<d>[0-3]?\d) (?P<mn>{_MONTH})(?: (?P<y>20\d\d))?"),   # Arabic
+)
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
+def appointment_in_words(narrative: str, today: date) -> date | None:
+    """The first date after today in a sentence of hers about an appointment."""
+    for m in extract._SENTENCE.finditer(narrative):
+        norm = safety.normalise(m.group(0)).translate(_ARABIC_DIGITS)
+        if not _APPOINTMENT_WORDS.search(norm):
+            continue
+        for pattern in _DATE_IN_WORDS:
+            for found in pattern.finditer(norm):
+                g = found.groupdict()
+                month = int(g["m"]) if g.get("m") else _MONTHS.get(g.get("mn") or "")
+                if not month:
+                    continue
+                year = g.get("y")
+                year = (int(year) + 2000 if year and len(year) == 2 else int(year)) if year else None
+                for y in ([year] if year else [today.year, today.year + 1]):
+                    try:
+                        when = date(y, month, int(g["d"]))
+                    except ValueError:
+                        break
+                    if when > today:
+                        return when
+    return None
 
 
 def changes(before, after) -> list[dict]:

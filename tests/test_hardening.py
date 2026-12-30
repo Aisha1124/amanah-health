@@ -253,11 +253,11 @@ class EmptyRecordBrief(Hardening):
 
 
 class NoAppointment(Hardening):
-    def test_planner_escalates_with_both_actions(self):
+    def test_planner_asks_and_asks_for_the_appointment(self):
         code, text = self.main(["My periods hurt every month."])
         self.assertEqual(code, 0)
-        self.assertIn("ESCALATE   rule: escalate.no_appointment", text)
-        self.assertIn("book an appointment", text)
+        self.assertIn("ASK_NOW   rule: ask.no_appointment", text)
+        self.assertIn("asking for the appointment date", text)
 
     def test_past_appointment_is_said_not_silently_ignored(self):
         code, text = self.main(["My periods hurt.", "--appointment", "2020-01-01"])

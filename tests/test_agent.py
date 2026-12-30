@@ -47,10 +47,19 @@ class FourActions(unittest.TestCase):
         d = decide(obs(ALL_NG73))
         self.assertEqual((d.action, d.rule), (Action.BRIEF, "brief.goal_met"))
 
-    def test_escalate_without_appointment(self):
+    def test_without_appointment_asks_now_and_asks_for_the_date(self):
+        # 34: a record with no appointment asks straight away, not "book one".
         for appointment in (None, TODAY, date(2026, 12, 1)):
             with self.subTest(appointment=appointment):
                 d = decide(obs(NON_PERIOD, appointment=appointment))
+                self.assertEqual((d.action, d.rule), (Action.ASK_NOW, "ask.no_appointment"))
+                self.assertTrue(d.needs_appointment)
+                self.assertTrue(d.prompts)
+
+    def test_escalate_without_appointment_when_nothing_is_left_to_ask(self):
+        for appointment in (None, TODAY, date(2026, 12, 1)):
+            with self.subTest(appointment=appointment):
+                d = decide(obs(ALL_NG73, appointment=appointment))
                 self.assertEqual((d.action, d.rule),
                                  (Action.ESCALATE, "escalate.no_appointment"))
 
@@ -239,24 +248,24 @@ class UndatedReportDate(unittest.TestCase):
 
 class ActionableEscalation(unittest.TestCase):
     def test_names_both_actions_and_offers_the_brief(self):
-        d = decide(obs(NON_PERIOD, appointment=None))
+        d = decide(obs(ALL_NG73, appointment=None))
         self.assertEqual(d.action, Action.ESCALATE)
         self.assertIn("book an appointment", d.rationale)
         self.assertIn("take the brief as it stands", d.rationale)
         self.assertTrue(d.offer_brief)
 
     def test_says_what_the_brief_already_holds(self):
-        d = decide(obs(NON_PERIOD, appointment=None))
-        self.assertIn("1 of 6 NG73 1.3.1 items reported, 2 denied, 3 not mentioned",
-                      d.rationale)
-        self.assertIn("dysmenorrhoea", d.rationale)
+        d = decide(obs(ALL_NG73, appointment=None))
+        self.assertIn("every NG73 item is reported, denied or not known", d.rationale)
 
-    def test_offered_even_from_a_complete_or_empty_record(self):
-        for findings in (ALL_NG73, ()):
+    def test_with_questions_left_it_asks_them_instead(self):
+        # 34: an empty or partial record with no appointment is asked, not escalated.
+        for findings in (NON_PERIOD, ()):
             with self.subTest(n=len(findings)):
                 d = decide(obs(findings, appointment=None))
-                self.assertTrue(d.offer_brief)
-                self.assertIn("book an appointment", d.rationale)
+                self.assertEqual(d.rule, "ask.no_appointment")
+                self.assertFalse(d.offer_brief)
+                self.assertIn("asking for the appointment date", d.rationale)
 
     def test_no_other_action_offers_the_brief_early(self):
         for o in (obs(), obs(NON_PERIOD), obs(ALL_NG73)):

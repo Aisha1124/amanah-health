@@ -42,6 +42,8 @@ const STR = {
     changeLead: (parts) => `This message: ${parts.join("; ")}.`,
     changePart: (name, change, presence) => `${name} ${change === "added" ? "added" : "updated"} (${presence})`,
     changeHistory: "appointment history updated",
+    changeBooked: (d) => `appointment booked for ${d}`,
+    apptHint: "When you know the date of your next appointment, tell me, or put it in the date box below.",
     changeNone: "This message changed nothing in your record.",
     tally131: (t) => `${t.reported} reported · ${t.denied} denied · ${t.not_mentioned} not mentioned${t.not_asked ? ` · ${t.not_asked} not asked` : ""}${t.unknown ? ` · ${t.unknown} she does not know` : ""}`,
     family132: "family history:",
@@ -144,6 +146,8 @@ const STR = {
     changeLead: (parts) => `هذه الرسالة: ${parts.join("؛ ")}.`,
     changePart: (name, change, presence) => `${change === "added" ? "أُضيف" : "حُدِّث"}: ${name} (${presence})`,
     changeHistory: "حُدِّث تاريخ المواعيد",
+    changeBooked: (d) => `حُجز موعد في ${d}`,
+    apptHint: "حين تعرفين تاريخ موعدكِ القادم، أخبريني، أو ضعيه في خانة التاريخ في الأسفل.",
     changeNone: "لم تغيّر هذه الرسالة شيئًا في سجلّكِ.",
     tally131: (t) => `${t.reported} مُبلَّغ · ${t.denied} منفي · ${t.not_mentioned} لم يُذكر${t.not_asked ? ` · ${t.not_asked} لم يُسأل` : ""}${t.unknown ? ` · ${t.unknown} لا تعرف` : ""}`,
     family132: "التاريخ العائلي:",
@@ -450,6 +454,7 @@ function changeText(rec, m) {
   const name = (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
   const parts = m.changes.map((c) => t.changePart(name(c.item), c.change, t[c.presence]));
   if (m.history) parts.push(t.changeHistory);
+  if (m.booked) parts.push(t.changeBooked(fmtDate(m.booked)));
   // Nothing changed: say why, in the server's words, when it gave a reason
   // ("I didn't catch a yes or no there, so I'll ask again.").
   if (!parts.length && m.why) return { none: true, text: said(m.why) };
@@ -632,9 +637,12 @@ function revealLatest() {
   if (over > 0) window.scrollBy({ top: over, behavior: reduced ? "auto" : "smooth" });
 }
 
+// The brief comes into view once, when it first has nothing left to wait
+// for. After that she is in a conversation: every reply stays in view.
 function revealAfterReply(d) {
   const go = () => {
-    if (nothingToAsk(d)) {
+    if (nothingToAsk(d) && !state.briefShown) {
+      state.briefShown = true;
       $("brief").scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
       return;
     }
@@ -663,6 +671,8 @@ function appendDecision(li, d, live, after) {
     if (live) li.append(el("p", { cls: "hint", text: d.prompts.length > 1
       ? t.answerBelowMore(d.prompts.length - 1) : t.answerBelow }));
   }
+  // No appointment yet: ask for its date too, once, under the question.
+  if (d.needs_appointment && live) li.append(el("p", { cls: "hint appt-hint", text: t.apptHint }));
   if (d.held_prompts && d.held_prompts.length) {
     li.append(el("p", { cls: "hint mono", text: t.heldUntil(fmtDate(d.until)) }),
       el("div", { cls: "asks held" }, ...d.held_prompts.map((q) => el("span", { cls: "ask", text: q, dir: "auto" }))));
@@ -991,8 +1001,11 @@ async function switchRecord(path) {
     await api("POST", path, {});
     clearStageTimers();
     Object.assign(state, { thread: [], result: null, prevResult: null, lastMessage: null,
-                           langChosen: false, howAt: -1 });
+                           langChosen: false, howAt: -1, briefShown: false,
+                           questionsEnded: false });
     clearContext();
+    // The date box belonged to the record she left: a new record starts empty.
+    $("appointment").value = "";
     $("narrative").value = "";
     $("urgent-band").hidden = true;
     await refresh();
@@ -1048,6 +1061,8 @@ async function send(text) {
     const stored = result.stages.find((s) => s.name === "store");
     state.lastMessage = { changes: stored ? stored.changes || [] : [],
                           history: Boolean(stored && stored.history_changed),
+                          booked: stored && stored.appointment && stored.appointment.booked
+                            ? stored.appointment.date : null,
                           why: stored && stored.nothing_stored ? stored.nothing_stored.text : null };
     if (result.model.mode === "model" && result.cost) {
       state.tokens += result.cost.prompt_tokens + result.cost.completion_tokens;

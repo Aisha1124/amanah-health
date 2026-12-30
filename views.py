@@ -41,6 +41,7 @@ def said(s: agent.Said | None) -> dict | None:
 def decision(d: agent.Decision) -> dict:
     return {"action": d.action.value, "rule": d.rule, "rationale": d.rationale,
             "explanation": said(d.explanation), "refused_wait": d.refused_wait,
+            "needs_appointment": d.needs_appointment,
             # every action not chosen, with the rule(s) that ruled it out
             "ruled_out": [{"action": r.action.value, "rules": list(r.rules),
                            "reached": r.reached, "reason": said(r.reason)}

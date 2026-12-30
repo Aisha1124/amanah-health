@@ -48,7 +48,7 @@ class PipelineData(unittest.TestCase):
         stages = {s["name"]: s for s in self.run_it()["stages"]}
         rules = {s["rule"] for s in stages["guard"]["sentences"]}
         self.assertLessEqual({"report.clinician_said.en", "diagnosis.do_i_have.en"}, rules)
-        self.assertEqual(stages["plan"]["decision"]["rule"], "escalate.no_appointment")
+        self.assertEqual(stages["plan"]["decision"]["rule"], "ask.no_appointment")
 
     def test_dropped_candidates_carry_their_reasons(self):
         result = self.run_it(model=lying_model)

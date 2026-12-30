@@ -234,7 +234,8 @@ class Enforce(unittest.TestCase):
                   and isinstance(n.func, (ast.Attribute, ast.Name))}
         self.assertLessEqual(called, {"get", "isinstance", "append", "strip",
                                       "Dropped", "verify", "Verification", "tuple",
-                                      "_her_words", "_once_per_item"})
+                                      "_her_words", "_once_per_item",
+                                      "_the_answer_once"})
 
 
 class CyclicityFromHerWords(unittest.TestCase):

@@ -10,6 +10,9 @@
     │                         folding ONLY the equivalences in _fold   │
     │  and then runs verifier.verify on what is left (quarantine,      │
     │  on-item, clinical-claim checks). No language model inside.      │
+    │  Her answer to the question asked is stored once:                │
+    │    answer.duplicate     the same item in the same words, found   │
+    │                         again outside the answer                 │
     └──────────────────────────────────────────────────────────────────┘
 
 The check is stricter than the verifier's normalised match. _fold folds
@@ -134,8 +137,25 @@ def _enforce(candidates: list[Any], narrative: str,
         passed.append({**c, "quote": original})
 
     checked = verifier.verify(passed, narrative, answering)
-    return Verification(_once_per_item(checked.findings),
-                        tuple(dropped) + checked.dropped)
+    findings, answered = _the_answer_once(checked.findings)
+    return Verification(_once_per_item(findings),
+                        tuple(dropped) + checked.dropped + answered)
+
+
+def _the_answer_once(findings: tuple[Finding, ...]) -> tuple[tuple[Finding, ...], tuple]:
+    """Her answer to the question asked is stored once. If the ordinary rules
+    (or a model) also found that item in the same words of hers, it is the
+    answer, not both: the other finding is dropped as answer.duplicate."""
+    answers = [f for f in findings if f.asked]
+    kept, dropped = [], []
+    for f in findings:
+        if not f.asked and any(a.item is f.item and _fold(f.source_quote)[0].strip(" .!?؟")
+                               in _fold(a.source_quote)[0] for a in answers):
+            dropped.append(Dropped({"item": f.item.value, "presence": f.presence.value,
+                                    "quote": f.source_quote}, "answer.duplicate"))
+            continue
+        kept.append(f)
+    return tuple(kept), tuple(dropped)
 
 
 def _once_per_item(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:

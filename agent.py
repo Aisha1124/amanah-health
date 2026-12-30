@@ -16,8 +16,12 @@ a decision after the fact, and no language model is ever asked to.
 Questions are asked in the majority language of her record; an empty
 record carries the language of her most recent input; only then English.
 
-  escalate.no_appointment   no appointment after today in the record: book
-                            one, and take the brief as it stands to it
+  escalate.no_appointment   no appointment after today in the record, and
+                            nothing left to ask: book one, and take the
+                            brief as it stands to it
+  ask.no_appointment        no appointment after today, and items still to
+                            ask: nothing is better asked later without a
+                            date, so ask now, and ask for the date too
   brief.goal_met            every NG73 item is reported, denied or not known
   brief.deadline            D is within BRIEF_LEAD_DAYS: brief now, gaps shown
   ask.now                   some NG73 gap item is no better asked later, or
@@ -150,6 +154,7 @@ class Decision:
     explanation: Said | None = None      # the rationale, in words she reads
     ruled_out: tuple[RuledOut, ...] = () # every action not chosen, and why
     refused_wait: bool = False           # wait.refused: asking now, from recall
+    needs_appointment: bool = False      # no appointment yet: also ask for its date
     questions: tuple[TrackedItem, ...] = ()
     prompts: tuple[str, ...] = ()   # the questions as she will read them
     prompt_items: tuple[TrackedItem | None, ...] = ()  # each prompt's item; None: a date
@@ -254,6 +259,11 @@ _EXPLAIN = {
     "escalate.no_appointment": lambda f: Said(
         "There is no appointment in the record yet. Book one, and take the brief as it stands.",
         "لا يوجد موعد في السجلّ بعد. احجزي موعدًا، وخذي الملخّص كما هو."),
+    "ask.no_appointment": lambda f: Said(
+        "There is no appointment in the record yet, so there is nothing to wait for: "
+        "I'm asking now. When you know the date, tell me and I'll plan around it.",
+        "لا يوجد موعد في السجلّ بعد، فلا شيء ننتظره: أسأل الآن. حين تعرفين التاريخ، "
+        "أخبريني وسأخطط حوله."),
 }
 _CONSENT = Said("Questions about sex are only asked with your permission.",
                 "لا تُطرح أسئلة عن العلاقة الجنسية إلا بإذنكِ.")
@@ -312,9 +322,11 @@ def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
 # --- the policy --------------------------------------------------------------
 
 # The rules in the order decide() checks them; the first that holds decides.
-RULE_ORDER = ("escalate.no_appointment", "brief.goal_met", "brief.deadline", "ask.now",
-              "ask.cycle_unknown", "wait.next_period", "wait.refused")
-RULE_ACTION = {"escalate.no_appointment": Action.ESCALATE, "brief.goal_met": Action.BRIEF,
+RULE_ORDER = ("escalate.no_appointment", "ask.no_appointment", "brief.goal_met",
+              "brief.deadline", "ask.now", "ask.cycle_unknown", "wait.next_period",
+              "wait.refused")
+RULE_ACTION = {"escalate.no_appointment": Action.ESCALATE,
+               "ask.no_appointment": Action.ASK_NOW, "brief.goal_met": Action.BRIEF,
                "brief.deadline": Action.BRIEF, "ask.now": Action.ASK_NOW,
                "ask.cycle_unknown": Action.ASK_NOW, "wait.next_period": Action.WAIT_UNTIL,
                "wait.refused": Action.ASK_NOW}
@@ -348,20 +360,31 @@ def _decide(obs: Observation, failed: list) -> Decision:
     D, today = obs.appointment, obs.today
     missing = gap(obs)
     if D is None or D <= today:
-        reported, denied, silent = ng73_count(obs.record)
-        still = (f" Still not mentioned: {_names(missing)}." if missing
-                 else " Every NG73 item is reported, denied or not known.")
-        return Decision(Action.ESCALATE, "escalate.no_appointment",
-                        f"No appointment after today is in the record, so there "
-                        f"is no date to plan towards. Two actions: book an "
-                        f"appointment, and take the brief as it stands to it. It "
-                        f"has {reported} of 6 NG73 1.3.1 items reported, {denied} "
-                        f"denied, {silent} not mentioned.{still} A brief from an "
-                        f"incomplete record is better than arriving with nothing.",
-                        offer_brief=True, language=lang)
+        if not missing:
+            reported, denied, silent = ng73_count(obs.record)
+            return Decision(Action.ESCALATE, "escalate.no_appointment",
+                            f"No appointment after today is in the record, so there "
+                            f"is no date to plan towards, and every NG73 item is "
+                            f"reported, denied or not known ({reported} of 6 1.3.1 "
+                            f"items reported, {denied} denied). Two actions: book an "
+                            f"appointment, and take the brief as it stands to it.",
+                            offer_brief=True, language=lang)
+        failed.append(("escalate.no_appointment", Said(
+            "There are still questions to ask.", "ما زالت هناك أسئلة.")))
+        # No date to plan towards, so nothing is better asked later: ask now,
+        # and ask for the appointment date alongside (needs_appointment).
+        return replace(_ask(obs, "ask.no_appointment",
+                            list(missing) + [i for i in gap(obs, PRIORITY) if i not in missing],
+                            f"No appointment after today is in the record, so there "
+                            f"is no date to plan towards. Asking now: "
+                            f"{_names(missing)}; and asking for the appointment date."),
+                       needs_appointment=True)
     failed.append(("escalate.no_appointment", Said(
         f"An appointment is booked for {_day_en(D)}.",
         f"يوجد موعد محجوز في {_day_ar(D)}.")))
+    failed.append(("ask.no_appointment", Said(
+        f"An appointment is booked for {_day_en(D)}, so I plan around it.",
+        f"يوجد موعد محجوز في {_day_ar(D)}، لذا أخطط حوله.")))
     days = (D - today).days
     if not missing:
         return Decision(Action.BRIEF, "brief.goal_met",

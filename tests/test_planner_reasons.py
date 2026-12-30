@@ -42,7 +42,8 @@ ALL = tuple(Finding(i, P.DENIED, "no") for i in agent.GOAL)
 
 # One observation per rule, each making that rule the one that decides.
 SCENARIOS = {
-    "escalate.no_appointment": Observation(TODAY, None, STARTS, ClinicalBrief()),
+    "escalate.no_appointment": Observation(TODAY, None, STARTS, ClinicalBrief(ALL)),
+    "ask.no_appointment": Observation(TODAY, None, STARTS, ClinicalBrief()),
     "brief.goal_met": Observation(TODAY, date(2027, 1, 26), STARTS, ClinicalBrief(ALL)),
     "brief.deadline": Observation(TODAY, date(2027, 1, 6), STARTS, ClinicalBrief()),
     "ask.now": Observation(TODAY, date(2027, 1, 26), STARTS, ClinicalBrief()),
