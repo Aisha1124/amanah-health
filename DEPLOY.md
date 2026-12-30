@@ -29,6 +29,11 @@ only. `--host` and `--port` override both.
 
 ## On a free tier that sleeps (Render)
 
+`render.yaml` is a Render Blueprint with all of this already set: free plan,
+`python api.py` to start, no install step, `AMANAH_TRUST_PROXY=1`, and
+`OPENAI_API_KEY` as a secret Render asks for (leave it empty for rules
+only). `AMANAH_DB` and `AMANAH_CORS_ORIGINS` are deliberately not set.
+
 The filesystem is wiped when the service sleeps. With `AMANAH_DB` unset
 that is fine: the sample is seeded from code at every start, and visitors'
 demo records are lost with the disk. Never point `AMANAH_DB` at a real

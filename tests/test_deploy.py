@@ -141,6 +141,22 @@ class RateLimitBehindAProxy(unittest.TestCase):
 
 
 class DeployDoc(unittest.TestCase):
+    def test_the_render_blueprint(self):
+        """render.yaml starts the server as DEPLOY.md says, installs nothing,
+        asks for the key as a secret, trusts the proxy, and sets no record."""
+        yaml = (ROOT / "render.yaml").read_text(encoding="utf-8")
+        lines = [l.split("#")[0].rstrip() for l in yaml.splitlines()]
+        code = "\n".join(l for l in lines if l.strip())
+        self.assertRegex(code, r"(?m)^    startCommand: python api\.py$")
+        self.assertRegex(code, r"(?m)^    buildCommand: python --version$")
+        self.assertNotIn("pip", code)
+        self.assertFalse((ROOT / "requirements.txt").exists())
+        self.assertRegex(code, r"(?m)^    plan: free$")
+        self.assertRegex(code, r"- key: OPENAI_API_KEY\n\s+sync: false")
+        self.assertRegex(code, r"- key: AMANAH_TRUST_PROXY\n\s+value: \"1\"")
+        for unset in ("AMANAH_DB", "AMANAH_CORS_ORIGINS"):
+            self.assertNotRegex(code, rf"key: {unset}\b")
+
     def test_every_variable_is_documented(self):
         doc = (ROOT / "DEPLOY.md").read_text(encoding="utf-8")
         for name in HOST_ONLY:

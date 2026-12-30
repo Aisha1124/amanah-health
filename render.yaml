@@ -1,0 +1,25 @@
+# Render Blueprint for the Amanah Health demo. See DEPLOY.md.
+# One process, standard library only: nothing to install.
+services:
+  - type: web
+    name: amanah-health
+    runtime: python
+    plan: free
+    # No requirements.txt and no dependencies: Render's default build would
+    # run `pip install -r requirements.txt` and fail, so the build only
+    # reports the Python version.
+    buildCommand: python --version
+    startCommand: python api.py
+    healthCheckPath: /probes
+    envVars:
+      # A secret: Render asks for it when the Blueprint is created, and it is
+      # never in the repo. Leave it empty to run on rules alone.
+      - key: OPENAI_API_KEY
+        sync: false
+      # Behind Render's proxy: count each visitor by X-Forwarded-For for the
+      # rate limit, and mark the record cookie Secure over HTTPS.
+      - key: AMANAH_TRUST_PROXY
+        value: "1"
+      # AMANAH_DB and AMANAH_CORS_ORIGINS are deliberately not set: the demo
+      # gives each visitor a fresh copy of the synthetic sample, and the page
+      # is served by the same server (DEPLOY.md).
