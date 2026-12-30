@@ -132,6 +132,24 @@ held-out number.
 per sentence and the extractor one per message. So cost grows with length:
 a one-sentence message measured $0.000122.
 
+## Sources
+
+For the context line under the headline: "Most women with endometriosis see
+three or more doctors over about seven years. Nothing she said at the first
+visit reaches the third."
+
+- As-Sanie S, Mackenzie SC, Morrison L, Schrepf A, Zondervan KT, Horne AW,
+  Missmer SA. Endometriosis: a review. *JAMA*. 2025;334(1):64–78.
+  doi:10.1001/jama.2025.2975. Diagnosis is delayed on average **5–12
+  years** after symptom onset (citing a systematic review of 17
+  observational studies). We attribute the figure of most women consulting
+  **three or more clinicians** before diagnosis to this review. It has not
+  yet been checked against the review's full text.
+- Giudice LC, Horne AW, Missmer SA. Time for global health policy and
+  research leaders to prioritize endometriosis. *Nature Communications*.
+  2023;14:8028. doi:10.1038/s41467-023-43913-9. Average diagnostic delay of
+  about **seven years** after symptom onset.
+
 ## Known limits
 
 - **Endometriosis only.** It tracks twelve items (NICE NG73 1.3.1 and 1.3.2,
