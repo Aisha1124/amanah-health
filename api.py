@@ -2,6 +2,9 @@
 
     python api.py [--host 127.0.0.1] [--port 8000]
 
+Listens on 127.0.0.1:8000 by default. With PORT set (as a host platform
+does), it listens on 0.0.0.0:$PORT. See DEPLOY.md.
+
 With AMANAH_DB unset, it is a demo: every visitor gets a record of their
 own, kept by a cookie, starting as a fresh copy of the SYNTHETIC sample
 record (sample_record.py) in a temporary folder; /record says "sample": true
@@ -27,6 +30,8 @@ Configuration, from the environment only (no .env file is read here):
   OPENAI_API_KEY        optional; without it, everything runs on rules
   AMANAH_CORS_ORIGINS   comma-separated allowlist; "*" is refused at startup
   AMANAH_RATE_LIMIT     POST /narrative per client, "N/SECONDS" (default 10/60)
+  AMANAH_TRUST_PROXY    "1" behind a host's proxy: count clients by X-Forwarded-For
+  PORT                  set by the host platform: listen on 0.0.0.0:$PORT
 
 Controls: a request body over 64 KB is refused before it is read; the
 narrative is capped at 5,000 characters; validation errors never echo the
@@ -92,6 +97,39 @@ def cors_origins() -> list[str]:
     if "*" in origins:
         raise RuntimeError("AMANAH_CORS_ORIGINS must list origins; '*' is not allowed")
     return origins
+
+
+def bind_address(host: str | None = None, port: int | None = None) -> tuple[str, int]:
+    """Where to listen. A host platform sets PORT and routes to it from
+    outside, so with PORT set the default interface is 0.0.0.0; without it,
+    127.0.0.1:8000, this machine only. --host and --port override both."""
+    env_port = os.environ.get("PORT", "").strip()
+    if port is None:
+        if env_port:
+            if not env_port.isdigit() or not 0 < int(env_port) < 65536:
+                raise RuntimeError(f"PORT must be a port number, not {env_port!r}")
+            port = int(env_port)
+        else:
+            port = 8000
+    if host is None:
+        host = "0.0.0.0" if env_port else "127.0.0.1"
+    return host, port
+
+
+def trust_proxy() -> bool:
+    """Behind a host's proxy every request comes from the proxy's address.
+    AMANAH_TRUST_PROXY=1 counts the client the proxy names instead (the last
+    X-Forwarded-For entry, the one the proxy itself added). Off by default:
+    without a proxy in front, that header is whatever the client sends."""
+    return os.environ.get("AMANAH_TRUST_PROXY", "").strip() == "1"
+
+
+def client_of(peer: str, forwarded_for: str | None, trusted: bool) -> str:
+    if trusted and forwarded_for:
+        last = forwarded_for.split(",")[-1].strip()
+        if last:
+            return last
+    return peer
 
 
 def rate_limit() -> tuple[int, float]:
@@ -302,7 +340,7 @@ def summary(result: dict) -> str:
 
 # --- HTTP ----------------------------------------------------------------------
 
-def make_handler(origins: list[str], limiter: RateLimiter):
+def make_handler(origins: list[str], limiter: RateLimiter, proxied: bool = False):
     allowed = set(origins)
 
     class Handler(BaseHTTPRequestHandler):
@@ -369,7 +407,8 @@ def make_handler(origins: list[str], limiter: RateLimiter):
                                    extra={"Connection": "close"})
             raw = self.rfile.read(int(size))  # at most 64 KB, read even if refused
             if path in ("/narrative", "/record/new", "/record/sample"):
-                wait = limiter.retry_after(self.client_address[0])
+                wait = limiter.retry_after(client_of(
+                    self.client_address[0], self.headers.get("X-Forwarded-For"), proxied))
                 if wait:
                     log.warning("rate_limited path=%s retry_after=%d", path, wait)
                     return self._error(429, "too many requests",
@@ -439,7 +478,7 @@ def make_handler(origins: list[str], limiter: RateLimiter):
 
 def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
     """The server, configured from the environment. Refuses a "*" CORS origin."""
-    handler = make_handler(cors_origins(), RateLimiter(*rate_limit()))
+    handler = make_handler(cors_origins(), RateLimiter(*rate_limit()), trust_proxy())
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -570,14 +609,19 @@ ROUTES[("POST", "/record/sample")] = post_record_sample
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Amanah Health HTTP API")
-    parser.add_argument("--host", default="127.0.0.1",
-                        help="interface to bind (default 127.0.0.1: this machine only)")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--host", default=None,
+                        help="interface to bind (default 127.0.0.1: this machine only; "
+                             "0.0.0.0 when PORT is set)")
+    parser.add_argument("--port", type=int, default=None,
+                        help="port (default $PORT, else 8000)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    host, port = bind_address(args.host, args.port)
     if not os.environ.get("AMANAH_DB"):
         use_sample_record()
-    server = make_server(args.host, args.port)
+    if not os.environ.get("OPENAI_API_KEY"):
+        log.info("no OPENAI_API_KEY: the guard and the extractor run on rules only")
+    server = make_server(host, port)
     log.info("serving on http://%s:%d", *server.server_address[:2])
     try:
         server.serve_forever()
