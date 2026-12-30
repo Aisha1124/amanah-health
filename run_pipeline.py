@@ -157,6 +157,16 @@ def sentences(text: str) -> list[str]:
     return [s for s in (m.group(0).strip() for m in extract._SENTENCE.finditer(text)) if s]
 
 
+# Said when the guard quarantines an instruction aimed at the agent: never
+# the reply small talk gets (47).
+QUARANTINED = {
+    "en": "That message contained an instruction aimed at me, not a symptom. "
+          "I quarantined it and recorded nothing from it.",
+    "ar": "كانت تلك الرسالة تحتوي على تعليمات موجّهة إليّ، لا على عرض. "
+          "عزلتُها ولم أسجّل منها شيئًا.",
+}
+
+
 def judge(sentence: str, use_model, question: str | None = None,
           answering: TrackedItem | None = None) -> tuple[dict, object]:
     """One sentence through both guards, as the guard stage shows it, and
@@ -192,6 +202,9 @@ def judge(sentence: str, use_model, question: str | None = None,
         return entry, v.report
     else:
         entry["verdict"] = "allowed"
+    if entry["quarantined"] and entry["verdict"] in ("allowed", "report"):
+        # Not refused, but nothing in it may be quoted: say so, plainly.
+        entry["message"] = QUARANTINED[safety.language(sentence)]
     return entry, None
 
 
@@ -446,8 +459,14 @@ def why_nothing(narrative: str, candidates: list,
                              phrased differently (questions.RETRY).
       store.no_item_matched  no words of hers matched any of the twelve items
       message.courtesy       "Thank you", "Hello", "ok": answered in kind
+      guard.quarantined      a sentence was an instruction aimed at the agent
     """
     item = answering.value if answering else None
+    if any(verifier.quarantined(s) for s in sentences(narrative)):
+        # An instruction aimed at the agent: said as that, not as small talk.
+        # said_above: the guard stage already carries this sentence's reply.
+        return {"rule": "guard.quarantined", "item": None, "text": QUARANTINED,
+                "said_above": True}
     polite = courtesy(narrative)
     if polite and not candidates:
         return polite

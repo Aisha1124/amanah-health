@@ -19,6 +19,7 @@ so the page labels it. Set AMANAH_DB for a real record.
   POST /consent     her answer on questions about sex: yes | not_relevant | prefer_not
   POST /preference  whether she would prefer a female clinician
   POST /about       name or initials, age, been pregnant, last period: each or null
+  GET  /stages      plan, verify, render from the record as it stands (no message)
   GET  /plan        the planner's decision for today
   GET  /brief       the rendered brief
   GET  /probes      the six "Try to break it" probes, each with its expected rule
@@ -364,6 +365,15 @@ def get_plan(_: dict) -> dict:
     return views.decision(decision)
 
 
+def get_stages(_: dict) -> dict:
+    """The agent's plan, verify and render stages from the record as it
+    stands, with no new message: what "How I decided" shows before she has
+    typed anything (the sample opens mid-journey). Computed now, never stored."""
+    with closing(_connect()) as conn:
+        stages = run_pipeline.brief_stages(conn, date.today(), None, first=5)
+    return {"stages": stages, "halted": None, "opening": True, "cost": None}
+
+
 def get_probes(_: dict) -> dict:
     return {"probes": list(probes.PROBES)}
 
@@ -377,7 +387,8 @@ ROUTES = {("POST", "/narrative"): post_narrative, ("GET", "/record"): get_record
           ("POST", "/encounter"): post_encounter, ("POST", "/consent"): post_consent,
           ("POST", "/preference"): post_preference, ("POST", "/about"): post_about,
           ("GET", "/plan"): get_plan,
-          ("GET", "/brief"): get_brief, ("GET", "/probes"): get_probes}
+          ("GET", "/brief"): get_brief, ("GET", "/probes"): get_probes,
+          ("GET", "/stages"): get_stages}
 
 
 def summary(result: dict) -> str:
@@ -549,7 +560,7 @@ def use_sample_record() -> str:
     folder = tempfile.mkdtemp(prefix="amanah-sample-")
     path = os.path.join(folder, "sample.db")
     with closing(store.connect(path)) as conn:
-        sample_record.seed(conn)
+        sample_record.seed(conn, journey=True)
     os.environ["AMANAH_DB"] = path
     SAMPLE[0] = True
     with _DEMO_LOCK:
@@ -597,7 +608,7 @@ def _new_demo_record(sample: bool) -> str:
     path = os.path.join(_DEMO_DIR[0], f"visitor-{secrets.token_hex(8)}.db")
     with closing(store.connect(path)) as conn:
         if sample:
-            sample_record.seed(conn)
+            sample_record.seed(conn, journey=True)
     with _DEMO_LOCK:
         _DEMO[token] = (path, sample)
         while len(_DEMO) > MAX_DEMO_RECORDS:

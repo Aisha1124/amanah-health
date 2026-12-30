@@ -27,6 +27,14 @@ JS = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
 HTML = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
 
 
+
+def only_seeded(rec):
+    """A fresh sample (47): its findings are the seeded journey's, every one
+    quoted from a seeded sentence; nothing a visitor typed."""
+    import sample_record
+    said = " ".join(text for text, _ in sample_record.SENTENCES)
+    return bool(rec["findings"]) and all(f["quote"].rstrip(".") in said for f in rec["findings"])
+
 class Client:
     """A browser: keeps the one cookie the server gives it."""
 
@@ -118,10 +126,11 @@ class StartANewRecord(Server):
         a.call("POST", "/narrative", {"narrative": "My periods hurt every month."})
         b.call("GET", "/record")
         b.call("POST", "/record/new", {})
-        self.assertEqual(len(a.call("GET", "/record")["findings"]), 1)
+        mine = [f["quote"] for f in a.call("GET", "/record")["findings"]]
+        self.assertIn("My periods hurt every month", mine)
         self.assertTrue(a.call("GET", "/record")["sample"])
         self.assertEqual(b.call("GET", "/record")["findings"], [])
-        self.assertEqual(Client(self.base).call("GET", "/record")["findings"], [])  # a newcomer
+        self.assertTrue(only_seeded(Client(self.base).call("GET", "/record")))   # a newcomer: the sample
 
     def test_a_visitor_keeps_one_record(self):
         her = Client(self.base)
@@ -137,7 +146,7 @@ class StartANewRecord(Server):
         forger = Client(self.base)
         forger.cookie = f"{api.COOKIE}=" + "x" * 32
         rec = forger.call("GET", "/record")
-        self.assertEqual(rec["findings"], [])
+        self.assertTrue(only_seeded(rec))   # a fresh sample: none of her words
         self.assertNotEqual(forger.cookie, a.cookie)
 
     def test_the_cookie_is_httponly_and_same_site(self):
@@ -191,7 +200,7 @@ class BackToTheSample(Server):
                          {"started": True, "sample": True})
         rec = her.call("GET", "/record")
         self.assertTrue(rec["sample"])
-        self.assertEqual(rec["findings"], [])          # fresh: nothing she typed
+        self.assertTrue(only_seeded(rec))              # fresh: nothing she typed
         self.assertEqual(len(rec["encounters"]), 4)    # three dismissals and the booked one
 
     def test_deletes_nothing(self):

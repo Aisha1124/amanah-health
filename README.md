@@ -20,9 +20,13 @@ without `OPENAI_API_KEY` everything runs on readable rules. Deploying:
 [DEPLOY.md](DEPLOY.md). Security model: [SECURITY.md](SECURITY.md).
 
 The demo opens on a synthetic sample record, a woman already dismissed
-three times. "Start a new record" gives an empty one, so the brief builds
-from nothing but what you type; "Back to the sample" returns to a fresh
-copy. Each browser has its own record.
+three times, part-way through: six things she has said are already
+recorded (each run through the real pipeline, never written in), and the
+agent opens with its own decision, to wait for her next period before
+asking about bowel and bladder pain, with "How I decided" open under it.
+"Start a new record" gives an empty one, so the brief builds from nothing
+but what you type; "Back to the sample" returns to a fresh copy. Each
+browser has its own record.
 
 ## How it decides
 

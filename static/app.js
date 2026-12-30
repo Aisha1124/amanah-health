@@ -59,6 +59,12 @@ const STR = {
     brandCondition: "endometriosis",
     replyAsk: "Thank you. When you're ready:", tapHint: "Tap a question to answer it here.",
     replyWait: (d) => `Thank you. Some questions are best answered during your period, so I'll ask them on ${d}.`,
+    replyWaitPlan: (next, appt, what) => `Your next period is due on ${next}, before your appointment on ${appt}, so I'll ask about ${what} then, when it's fresh. Until then, here is your brief as it stands.`,
+    // The period-bound items a wait holds, as she would say them: "bowel and bladder pain".
+    heldPain: (items) => {
+      const w = items.map((i) => ({ dysmenorrhoea: "period", cyclical_gi: "bowel", cyclical_urinary: "bladder" }[i] || i));
+      return `${w.length > 1 ? `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}` : w[0]} pain`;
+    },
     replyRefusedWait: "Your next period comes after your appointment, so I'll ask now:",
     replyBrief: "Your brief is ready to take to your appointment.",
     replyEscalate: "There's no appointment in the record yet. Book one, and take the brief as it stands.",
@@ -107,6 +113,7 @@ const STR = {
     scan2: (s) => `${s.quoted_segments_not_scanned} quoted segments not scanned (her words, attributed clinicians) · ${s.guideline_references_exempt} guideline references exempt`,
     briefReady: "Brief ready", briefReadyEmpty: "Brief ready: the record is empty",
     darkHalted: "Stopped at the guard: nothing stored, nothing planned.", darkRefused: "Not run — the guard refused this message.",
+    darkOpening: "No message yet: this is the plan from the record as it stands.",
     // the brief
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "Supplementary, not NICE criteria" },
     notMentionedGroup: (labels) => `Not mentioned yet: ${labels.join("; ")}.`,
@@ -240,6 +247,8 @@ const STR = {
     brandCondition: "بطانة الرحم المهاجرة",
     replyAsk: "شكرًا لكِ. حين تكونين مستعدة:", tapHint: "اضغطي على سؤال للإجابة عنه هنا.",
     replyWait: (d) => `شكرًا لكِ. بعض الأسئلة تكون إجابتها أدق أثناء الدورة، لذا سأطرحها في ${d}.`,
+    replyWaitPlan: (next, appt, what) => `دورتكِ القادمة متوقعة في ${next}، قبل موعدكِ في ${appt}، لذا سأسألكِ عن ${what} حينها، والتفاصيل حاضرة في ذهنكِ. حتى ذلك الحين، هذا ملخّصكِ كما هو.`,
+    heldPain: (items) => items.map((i) => ({ dysmenorrhoea: "ألم الدورة", cyclical_gi: "ألم الأمعاء", cyclical_urinary: "ألم المثانة" }[i] || i)).join(" و"),
     replyRefusedWait: "دورتكِ القادمة تأتي بعد موعدكِ، لذا سأسأل الآن:",
     replyBrief: "ملخّصكِ جاهز لتأخذيه إلى موعدكِ.",
     replyEscalate: "لا يوجد موعد في السجلّ بعد. احجزي موعدًا، وخذي الملخّص كما هو.",
@@ -287,6 +296,7 @@ const STR = {
     scan2: (s) => `${s.quoted_segments_not_scanned} مقطعًا مقتبسًا لم يُفحص (كلماتها، وأقوال الأطباء المنسوبة) · ${s.guideline_references_exempt} مرجعًا للإرشادات مُستثنى`,
     briefReady: "الملخّص جاهز", briefReadyEmpty: "الملخّص جاهز: السجلّ فارغ",
     darkHalted: "توقّف عند الحارس: لم يُحفظ شيء، ولم يُخطَّط شيء.", darkRefused: "لم يُشغَّل — رفض الحارس هذه الرسالة.",
+    darkOpening: "لا رسالة بعد: هذه هي الخطة من السجلّ كما هو.",
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "معايير إضافية، ليست من NICE" },
     notMentionedGroup: (labels) => `لم يُذكر بعد: ${labels.join("؛ ")}.`,
     inAnswerTo: "إجابةً عن:", saidTimes: (n) => `قالته ${n} مرات`,
@@ -411,6 +421,11 @@ function fmtDate(iso) {
   if (isMonth(iso)) return monthYear(iso);
   return new Date(iso + "T00:00:00").toLocaleDateString(state.lang === "ar" ? "ar-EG" : "en-GB",
     { day: "numeric", month: "short", year: "numeric" });
+}
+// "9 January": a near date said as she would say it.
+function dayMonth(iso) {
+  return new Date(asDay(iso) + "T00:00:00").toLocaleDateString(state.lang === "ar" ? "ar-EG" : "en-GB",
+    { day: "numeric", month: "long" });
 }
 function monthYear(iso) {
   return new Date(asDay(iso) + "T00:00:00").toLocaleDateString(state.lang === "ar" ? "ar-EG" : "en-GB",
@@ -645,6 +660,8 @@ function changeText(rec, m, chat = false) {
   if (m.booked) parts.push(t.changeBooked(fmtDate(m.booked)));
   // Nothing changed: say why, in the server's words, when it gave a reason
   // ("I didn't catch a yes or no there, so I'll ask again.").
+  // A quarantined instruction was already said, just above: not again here.
+  if (!parts.length && m.whySaidAbove) return { none: true, text: "" };
   if (!parts.length && m.why) return { none: true, text: said(m.why) };
   return { none: !parts.length, text: parts.length ? t.changeLead(parts) : t.changeNone };
 }
@@ -1034,10 +1051,16 @@ function appendDecision(li, d, live, after, prev = []) {
   // clinical names).
   if (after && state.record) {
     const c = changeText(state.record, after, true);
-    li.append(el("p", { cls: `msg-change ${c.none ? "none" : ""}`.trim(), text: fresh(c.text) }));
+    if (c.text) li.append(el("p", { cls: `msg-change ${c.none ? "none" : ""}`.trim(), text: fresh(c.text) }));
   }
   const choices = d.choices || [];
-  const lead = d.action === "WAIT_UNTIL" ? t.replyWait(fmtDate(d.until))
+  // Waiting is the agent's own decision: say it in plain words, with its
+  // reason (her next period comes before the appointment) and what it holds.
+  const appt = state.record && state.record.next_appointment;
+  const lead = d.action === "WAIT_UNTIL"
+      ? (appt && (d.held || []).length
+          ? t.replyWaitPlan(dayMonth(d.until), dayMonth(appt), t.heldPain(d.held))
+          : t.replyWait(fmtDate(d.until)))
     : d.action === "BRIEF" ? t.replyBrief
     : d.action === "ESCALATE" ? t.replyEscalate
     : d.refused_wait ? t.replyRefusedWait
@@ -1424,7 +1447,8 @@ function renderStages(result, animate = true) {
   const t = T();
   const list = $("stages");
   list.replaceChildren();
-  const darkNote = result.halted === "guard" ? t.darkHalted : t.darkRefused;
+  const darkNote = result.opening ? t.darkOpening
+    : result.halted === "guard" ? t.darkHalted : t.darkRefused;
   const same = unchangedStages(result, state.prevResult);
   const items = STAGES.map((name, i) => stageItem(name, i));
   const complete = (i) => {
@@ -1469,6 +1493,23 @@ function renderStages(result, animate = true) {
 // brief builds from nothing, or a fresh copy of the sample (POST
 // /record/sample). The page forgets the old conversation with it.
 
+// The sample opens mid-journey: its first reply is the agent's decision from
+// the record as it stands, with "How I decided" open under it, before she
+// types anything (GET /stages: plan, verify, render, computed now). A new
+// record is unchanged: nothing has been decided yet.
+async function openingStages() {
+  if (!state.record || !state.record.sample) return;
+  const at = state.thread.length - 1;
+  if (at < 0 || !state.thread[at].decision) return;
+  try {
+    const r = await api("GET", "/stages");
+    state.result = { ...r, model: { mode: state.record.model_available ? "model" : "no_key" } };
+    state.prevResult = null;
+    state.howAt = at;
+    state.howOpen = true;
+  } catch (_) { /* the reply still stands; the panel stays folded and idle */ }
+}
+
 async function switchRecord(path) {
   const buttons = [$("new-record"), $("back-sample")];
   buttons.forEach((b) => { b.disabled = true; });
@@ -1486,6 +1527,7 @@ async function switchRecord(path) {
     await refresh();
     state.thread.push({ who: "agent", intro: true });
     aboutOrAsk();
+    await openingStages();
     setLang(state.lang);
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   } catch (err) {
@@ -1519,6 +1561,10 @@ function guardSays(guard) {
   for (const s of guard ? guard.sentences.filter((x) => x.verdict === "refused") : []) {
     state.thread.push({ who: "agent", text: s.message });
   }
+  // An instruction aimed at the agent: said as that, once, never as small talk.
+  const quarantined = guard ? guard.sentences.find((x) => x.quarantined && x.message
+                                                  && x.verdict !== "refused" && x.verdict !== "urgent") : null;
+  if (quarantined) state.thread.push({ who: "agent", text: quarantined.message, quarantine: true });
 }
 
 async function send(text) {
@@ -1553,7 +1599,8 @@ async function send(text) {
                           history: Boolean(stored && stored.history_changed),
                           booked: stored && stored.appointment && stored.appointment.booked
                             ? stored.appointment.date : null,
-                          why: stored && stored.nothing_stored ? stored.nothing_stored.text : null };
+                          why: stored && stored.nothing_stored ? stored.nothing_stored.text : null,
+                          whySaidAbove: Boolean(stored && stored.nothing_stored && stored.nothing_stored.said_above) };
     if (result.model.mode === "model" && result.cost) {
       state.tokens += result.cost.prompt_tokens + result.cost.completion_tokens;
       state.usd += result.cost.usd;
@@ -1656,6 +1703,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (state.record.findings.length) state.lang = state.plan.language || "en";
     state.thread.push({ who: "agent", intro: true });
     aboutOrAsk();
+    await openingStages();
     setLang(state.lang);
   } catch (err) { sayError(err); }
 });

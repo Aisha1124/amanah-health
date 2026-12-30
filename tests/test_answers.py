@@ -338,7 +338,10 @@ class TheSampleRebuildsItselfOnBoot(unittest.TestCase):
         self.assertEqual([e.clinician for e in encounters],
                          [v[1] for v in sample_record.VISITS] + ["GP"])
         self.assertEqual(len(rec["period_starts"]), 2)
-        self.assertEqual(rec["findings"], [])
+        # Mid-journey since 47: every finding from a seeded sentence, none typed.
+        said = " ".join(text for text, _ in sample_record.SENTENCES)
+        self.assertTrue(rec["findings"])
+        self.assertTrue(all(f["quote"].rstrip(".") in said for f in rec["findings"]))
         self.assertTrue(rec["sample"])
 
     def test_it_is_a_new_file_every_boot(self):
