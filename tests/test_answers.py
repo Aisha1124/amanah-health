@@ -176,6 +176,133 @@ class ARefusedMessageStopsAtTheGuard(unittest.TestCase):
         self.assertNotIn("Nothing passed the guard", js)
 
 
+class WordedAnswersToOpenQuestions(unittest.TestCase):
+    """A leading yes or no followed by more words is her answer in her own
+    words; only a lone yes or no is a bare one."""
+
+    def test_a_worded_answer_to_an_open_question_is_stored(self):
+        _, st, brief = answer("no not even a single moment", I.ANALGESIA_RESPONSE)
+        self.assertIsNone(st["store"]["nothing_stored"])
+        self.assertEqual([(f.item, f.presence, f.source_quote, f.asked)
+                          for f in brief.findings],
+                         [(I.ANALGESIA_RESPONSE, P.REPORTED,
+                           "no not even a single moment", True)])
+
+    def test_a_lone_no_on_an_open_question_still_stores_nothing(self):
+        _, st, brief = answer("no", I.ANALGESIA_RESPONSE)
+        self.assertEqual(st["store"]["nothing_stored"]["rule"], "answer.open_question")
+        self.assertEqual(brief.findings, ())
+
+    def test_a_bare_no_on_a_yes_no_question_still_stores(self):
+        _, st, brief = answer("no", I.CHRONIC_PELVIC_PAIN)
+        self.assertEqual([(f.item, f.presence, f.asked) for f in brief.findings],
+                         [(I.CHRONIC_PELVIC_PAIN, P.DENIED, True)])
+
+    def test_other_worded_answers(self):
+        for text, item in (("since I was 14", I.SYMPTOM_DURATION),
+                           ("about two years", I.SYMPTOM_DURATION),
+                           ("I was 13", I.AGE_AT_ONSET),
+                           ("yes, ibuprofen, and it barely helps", I.ANALGESIA_RESPONSE),
+                           ("منذ سنتين", I.SYMPTOM_DURATION)):
+            with self.subTest(text=text):
+                _, _, brief = answer(text, item)
+                self.assertIn((item, text, True),
+                              [(f.item, f.source_quote, f.asked) for f in brief.findings])
+
+    def test_a_multi_sentence_answer_quotes_its_first_sentence(self):
+        _, _, brief = answer("Since I was 14. It got worse at uni.", I.SYMPTOM_DURATION)
+        self.assertIn("Since I was 14", [f.source_quote for f in brief.findings
+                                          if f.item is I.SYMPTOM_DURATION])
+
+    def test_a_worded_answer_still_cannot_carry_a_clinical_claim(self):
+        _, st, brief = answer("since they said stage 4", I.SYMPTOM_DURATION)
+        self.assertNotIn(I.SYMPTOM_DURATION, {f.item for f in brief.findings})
+
+    def test_every_planner_question_is_yes_no_or_open(self):
+        self.assertEqual(set(verifier.YES_NO_QUESTIONS) | set(verifier.OPEN_QUESTIONS),
+                         set(agent.QUESTIONS))
+        self.assertFalse(set(verifier.YES_NO_QUESTIONS) & set(verifier.OPEN_QUESTIONS))
+
+
+class WhatThisMessageChanged(unittest.TestCase):
+    def changes(self, *messages):
+        with tempfile.TemporaryDirectory() as tmp:
+            with closing(store.connect(os.path.join(tmp, "t.db"))) as conn:
+                sample_record.seed(conn, TODAY)
+                for text, item in messages:
+                    r = run_pipeline.pipeline(text, conn, TODAY, use_default_model=False,
+                                              answering=item)
+                store_stage = {s["name"]: s for s in r["stages"]}.get("store")
+                return store_stage
+
+    def test_added(self):
+        st = self.changes(("My periods hurt every month", None))
+        self.assertEqual(st["changes"], [{"item": "dysmenorrhoea", "change": "added",
+                                          "presence": "reported"}])
+
+    def test_updated(self):
+        st = self.changes(("My periods hurt every month", None),
+                          ("My periods stop me going to work", None))
+        self.assertEqual(st["changes"], [{"item": "dysmenorrhoea", "change": "updated",
+                                          "presence": "reported"}])
+
+    def test_an_exact_repeat_changes_nothing(self):
+        st = self.changes(("My periods hurt every month", None),
+                          ("My periods hurt every month", None))
+        self.assertEqual(st["changes"], [])
+        self.assertFalse(st["history_changed"])
+
+    def test_a_clinician_report_changes_the_history(self):
+        st = self.changes(("The GP said it might be IBS.", None))
+        self.assertEqual(st["changes"], [])
+        self.assertTrue(st["history_changed"])
+
+    def test_the_page_says_it_at_the_top_of_the_brief(self):
+        import pathlib
+        js = (pathlib.Path(__file__).resolve().parent.parent / "static" / "app.js"
+              ).read_text(encoding="utf-8")
+        self.assertIn('changeNone: "This message changed nothing in your record."', js)
+        self.assertIn("replaceChildren(...[changeLine(rec), el(\"div\", { cls: \"brief-cols\" }", js)
+
+
+class TheSampleRebuildsItselfOnBoot(unittest.TestCase):
+    """Render's free tier wipes the disk when the service sleeps: the demo
+    record is seeded from code at startup, never read from a file."""
+
+    def test_a_fresh_empty_database_gets_the_full_sample(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AMANAH_DB", None)
+            saved = api.SAMPLE[0]
+            try:
+                path = api.use_sample_record()
+                with closing(store.connect(path)) as conn:
+                    encounters = store.encounters(conn)
+                    rec = views.record(conn, date.today(), sample=True)
+            finally:
+                api.SAMPLE[0] = saved
+        self.assertEqual(len(encounters), 3)
+        self.assertEqual([e.clinician for e in encounters],
+                         [v[1] for v in sample_record.VISITS] + ["GP"])
+        self.assertEqual(len(rec["period_starts"]), 2)
+        self.assertEqual(rec["findings"], [])
+        self.assertTrue(rec["sample"])
+
+    def test_it_is_a_new_file_every_boot(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AMANAH_DB", None)
+            saved = api.SAMPLE[0]
+            try:
+                first, second = api.use_sample_record(), api.use_sample_record()
+            finally:
+                api.SAMPLE[0] = saved
+        self.assertNotEqual(first, second)
+
+    def test_main_seeds_when_no_record_is_configured(self):
+        import inspect
+        src = inspect.getsource(api.main)
+        self.assertIn('if not os.environ.get("AMANAH_DB"):\n        use_sample_record()', src)
+
+
 class TheBriefSaysWhenAsked(unittest.TestCase):
     def test_rendered_with_her_words_and_when_asked(self):
         brief = generator.ClinicalBrief((Finding(I.CHRONIC_PELVIC_PAIN, P.REPORTED, "yes",

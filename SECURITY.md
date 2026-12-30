@@ -162,7 +162,16 @@ only when all of these hold:
 
 "No" is an explicit denial and is stored as one. The quote is still her own
 word, verbatim, and cyclicity is still read from her words only, so it is
-`unclear`. The brief marks such a finding `when asked`: a clinician can see
+`unclear`.
+
+The three **open** questions (`verifier.OPEN_QUESTIONS`: painkillers, how
+long, how old) work the other way round. A lone "yes" or "no", one word and
+nothing else, does not answer them, and the store stage says so
+(`answer.open_question`). Anything more is her answer in her own words, a
+leading yes or no included: "no not even a single moment", to "Have you
+taken painkillers for it, and did they help?", is reported against
+analgesia response, quoted whole (the first sentence of her message), marked
+`when asked`, and still refused if it carries a clinical claim. The brief marks such a finding `when asked`: a clinician can see
 it was a prompted answer, not something she raised herself. A model cannot
 use the exception to change what she said (`answer.presence`), quote part of
 it (`answer.partial`), or move it to another item (`quote.off_item`).

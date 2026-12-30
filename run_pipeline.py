@@ -48,8 +48,9 @@ import store
 import verifier
 import views
 from brief import count_section, findings_section, history_section
+from brief import overall as brief_overall
 from safety import Category
-from schema import TrackedItem
+from schema import Presence, TrackedItem
 
 Out = Callable[[str], None]
 
@@ -247,6 +248,7 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
 
     _begin(on_event, 4, "store")
     before = _counts(conn)
+    record_before = store.brief(conn)
     for f in checked.findings:
         store.add_entry(conn, today, f)
     for r in reports:
@@ -262,11 +264,36 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
          "reports_stored": len(reports), "appointment": booking, "today": today.isoformat(),
          "append_only": True, "rows_before": before, "rows_after": _counts(conn),
          "nothing_stored": (None if checked.findings or reports else
-                            why_nothing(narrative, candidates, answering))})
+                            why_nothing(narrative, candidates, answering)),
+         "changes": changes(record_before, store.brief(conn)),
+         "history_changed": bool(reports) or bool(booking and booking["booked"])})
 
     for stage in brief_stages(conn, today, narrative, on_event, first=5):
         result["stages"].append(stage)
     return finish()
+
+
+def changes(before, after) -> list[dict]:
+    """What this message changed in her record, item by item.
+
+      added    the item was not mentioned (or not asked) before; now it is
+               reported or denied
+      updated  the item already had her words; this message added more
+
+    An exact repeat of words already recorded changes nothing, and is not here.
+    """
+    def said(brief, item):
+        return {(f.presence, f.source_quote, f.asked)
+                for f in brief.substantiated() if f.item is item}
+    out = []
+    for item in agent.PRIORITY:
+        if said(after, item) - said(before, item):
+            was = brief_overall(before, item)
+            out.append({"item": item.value,
+                        "change": "added" if was in (Presence.NOT_MENTIONED,
+                                                     Presence.NOT_ASKED) else "updated",
+                        "presence": brief_overall(after, item).value})
+    return out
 
 
 def why_nothing(narrative: str, candidates: list,
@@ -276,7 +303,7 @@ def why_nothing(narrative: str, candidates: list,
 
       store.all_dropped      candidates were proposed; enforce dropped them all
       answer.open_question   she answered a question that needs her own words
-                             (duration, age, painkillers): yes or no says nothing
+                             (duration, age, painkillers) with a lone yes or no
       answer.not_yes_no      she answered a yes/no question, but not with a
                              plain yes or no, and her words name no item
       store.no_item_matched  no words of hers matched any of the twelve items

@@ -20,10 +20,11 @@ Each failure is recorded with a readable reason id.
   quote.clinical_claim  the quote carries no staging or diagnosis claim;
                         those are reports and belong in encounters
 
-One exception to quote.off_item, and only one: a bare "yes" or "no" that is
-her whole message, sent as the answer to the planner's yes/no question about
-that very item (answer_presence). It is kept, marked as asked, or dropped as
-  answer.partial        the quote is not her whole reply
+One exception to quote.off_item, and only one: her answer to the planner's
+own question about that very item (answer_presence): a bare "yes" or "no"
+to a yes/no question, or her own words to an open one. It is kept, marked
+as asked, or dropped as
+  answer.partial        the quote is not her whole reply to a yes/no question
   answer.presence       the presence is not what she said ("no" is denied)
 
 Cyclicity is never taken from the candidate. cycle_of() derives it from her
@@ -336,17 +337,25 @@ def on_item(item: TrackedItem, norm: str) -> bool:
 #
 #   - the page says which question she is answering (`answering`), and the
 #     candidate is for that item and no other;
-#   - that question is a plain yes/no one (YES_NO_QUESTIONS): "How old were
-#     you when the pain started?" is not, so "yes" answers nothing there;
-#   - her WHOLE message is one reply from a closed list, nothing more.
+#   - a YES/NO question (YES_NO_QUESTIONS): her WHOLE message is one reply
+#     from a closed list ("yes", "yes it does", "no", "never"). "no" is an
+#     explicit denial and is stored as one. Anything longer goes through
+#     on_item like everything else.
+#   - an OPEN question (OPEN_QUESTIONS: painkillers, how long, how old): a
+#     lone "yes" or "no" with nothing else answers nothing there. Anything
+#     more is her answer in her own words ("no not even a single moment"),
+#     a leading yes or no included, and is reported against that item,
+#     quoted whole: its first sentence, as she wrote it.
 #
-# "no" is an explicit denial and is stored as one. Anything longer is not an
-# answer here: it goes through on_item like everything else. Cyclicity is
-# still read from her words only, so a bare reply is always unclear.
+# Cyclicity is still read from her words only.
 
 YES_NO_QUESTIONS = (I.CHRONIC_PELVIC_PAIN, I.DYSMENORRHOEA, I.DEEP_DYSPAREUNIA,
                     I.CYCLICAL_GI, I.CYCLICAL_URINARY, I.INFERTILITY,
                     I.FAMILY_HISTORY, I.MOVEMENT_POSTURE_PAIN, I.ORGASM_PAIN)
+OPEN_QUESTIONS = (I.ANALGESIA_RESPONSE, I.SYMPTOM_DURATION, I.AGE_AT_ONSET)
+
+# A lone yes or no: one word, nothing else. Not an answer to an open question.
+_LONE = re.compile(r"yes|yeah|yep|yup|no|nope|nah|نعم|ايوه|ايوا|ايه|اي|اكيد|بلي|لا|لاء|كلا")
 
 _APOS = "['’]?"
 _YES = re.compile(
@@ -368,13 +377,29 @@ def bare_reply(source: str) -> str:
     return " ".join(norm.split()).strip(" .!?؟")
 
 
+def answer_quote(item: TrackedItem, source: str) -> str:
+    """The words of hers an answer about `item` quotes: her whole message for
+    a yes/no question, its first sentence for an open one."""
+    if item in OPEN_QUESTIONS:
+        first = next((m.group(0).strip() for m in _SENTENCE.finditer(source)
+                      if m.group(0).strip()), "")
+        return first
+    return source.strip()
+
+
 def answer_presence(item: TrackedItem, source: str,
                     answering: TrackedItem | None) -> Presence | None:
-    """REPORTED or DENIED if her whole message answers the yes/no question
-    asked about `item`; None if it is not such an answer."""
-    if answering is None or item is not answering or item not in YES_NO_QUESTIONS:
+    """REPORTED or DENIED if her message answers the question asked about
+    `item`; None if it is not such an answer."""
+    if answering is None or item is not answering:
         return None
     reply = bare_reply(source)
+    if item in OPEN_QUESTIONS:
+        if not reply or _LONE.fullmatch(reply):
+            return None
+        return Presence.REPORTED   # a worded answer reports; it denies nothing
+    if item not in YES_NO_QUESTIONS:
+        return None
     if _YES.fullmatch(reply):
         return Presence.REPORTED
     if _NO.fullmatch(reply):
@@ -436,15 +461,21 @@ def verify_one(candidate: Any, source: str,
         reason = "quote.quarantined" if in_quarantine(quote, source) else "quote.not_verbatim"
         return Dropped(candidate, reason)
     answer = answer_presence(item, source, answering)
-    if answer is not None:
-        # Her whole message answers the question asked about this item. The
-        # quote must be all of it, and the presence must be what she said.
-        if bare_reply(original) != bare_reply(source):
-            return Dropped(candidate, "answer.partial")
+    whole = answer is not None and \
+        bare_reply(original) == bare_reply(answer_quote(item, source))
+    if answer is not None and item in YES_NO_QUESTIONS and not whole:
+        return Dropped(candidate, "answer.partial")
+    if whole:
+        # Her message answers the question asked about this item. The quote
+        # is all of her answer, and the presence must be what she said.
         if presence is not answer:
             return Dropped(candidate, "answer.presence")
+        if _clinical_claim(item, original):
+            return Dropped(candidate, "quote.clinical_claim")
         return Finding(item, presence, original, cycle_of(normalise(original)),
                        asked=True)
+    # An open answer quoted only in part ("since I was 14" out of a longer
+    # reply) is checked like any other candidate, below.
     if not on_item(item, normalise(original)):
         return Dropped(candidate, "quote.off_item")
     if _clinical_claim(item, original):

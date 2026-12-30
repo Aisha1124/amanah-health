@@ -254,6 +254,10 @@ input[type="date"] { width: 100%; padding: 10px 12px; font: 400 15px var(--sans)
 /* Three columns on a wide screen, so the whole brief fits a 1080p screen
    once scrolled to: the six, then 1.3.2 and supplementary, then the rest. */
 .brief { scroll-margin-top: 72px; }
+.brief-change { margin: 14px 0 0; padding: 8px 12px; border-radius: 8px; font-size: 14px;
+                color: var(--cream); background: rgba(79, 224, 181, .08);
+                border: 1px solid rgba(79, 224, 181, .35); }
+.brief-change.none { color: var(--dim); background: transparent; border-color: var(--edge2); }
 .brief-cols { display: grid; gap: 0 32px; }
 @media (min-width: 1081px) { .brief-cols { grid-template-columns: 1.25fr 1fr 1fr; } }
 .brief-col > :first-child { margin-top: 18px; }

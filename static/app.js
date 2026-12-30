@@ -46,6 +46,10 @@ const STR = {
     reported: "reported", denied: "denied", not_mentioned: "not mentioned", not_asked: "not asked",
     cycle: { cyclical: "cyclical", non_cyclical: "not cyclical", unclear: "unclear" },
     whenAsked: "when asked",
+    changeLead: (parts) => `This message: ${parts.join("; ")}.`,
+    changePart: (name, change, presence) => `${name} ${change === "added" ? "added" : "updated"} (${presence})`,
+    changeHistory: "appointment history updated",
+    changeNone: "This message changed nothing in your record.",
     tally131: (t) => `${t.reported} reported · ${t.denied} denied · ${t.not_mentioned} not mentioned${t.not_asked ? ` · ${t.not_asked} not asked` : ""}`,
     family132: "family history:",
     // the thread
@@ -79,7 +83,7 @@ const STR = {
     nothingStored: "Nothing stored",
     whyNothing: {
       "store.all_dropped": (w) => `${w.proposed} proposed, and every one was dropped at enforce, for the reasons shown there.`,
-      "answer.open_question": () => "This question needs an answer in your own words, such as how long or how old. A yes or no does not answer it.",
+      "answer.open_question": () => "This question needs an answer in your own words. A yes or no on its own does not answer it.",
       "answer.not_yes_no": () => "Not a plain yes or no, and none of the words matched one of the twelve items.",
       "store.no_item_matched": () => "None of the words matched one of the twelve items.",
     },
@@ -144,6 +148,10 @@ const STR = {
     reported: "مُبلَّغ عنه", denied: "نفته", not_mentioned: "لم يُذكر", not_asked: "لم يُسأل",
     cycle: { cyclical: "دوري", non_cyclical: "غير دوري", unclear: "غير واضح" },
     whenAsked: "عند سؤالها",
+    changeLead: (parts) => `هذه الرسالة: ${parts.join("؛ ")}.`,
+    changePart: (name, change, presence) => `${change === "added" ? "أُضيف" : "حُدِّث"}: ${name} (${presence})`,
+    changeHistory: "حُدِّث تاريخ المواعيد",
+    changeNone: "لم تغيّر هذه الرسالة شيئًا في سجلّكِ.",
     tally131: (t) => `${t.reported} مُبلَّغ · ${t.denied} منفي · ${t.not_mentioned} لم يُذكر${t.not_asked ? ` · ${t.not_asked} لم يُسأل` : ""}`,
     family132: "التاريخ العائلي:",
     you: "أنتِ", agent: "أمانة",
@@ -175,7 +183,7 @@ const STR = {
     nothingStored: "لم يُحفظ شيء",
     whyNothing: {
       "store.all_dropped": (w) => `اقتُرح ${w.proposed}، وأُسقط كلٌّ منها عند الإنفاذ، للأسباب المبيّنة هناك.`,
-      "answer.open_question": () => "هذا السؤال يحتاج إلى إجابة بكلماتكِ، مثل منذ متى أو كم كان عمركِ. لا تكفي نعم أو لا.",
+      "answer.open_question": () => "هذا السؤال يحتاج إلى إجابة بكلماتكِ. لا تكفي نعم أو لا وحدها.",
       "answer.not_yes_no": () => "ليست نعم أو لا صريحة، ولم تطابق أي كلمة أحد المعايير الاثني عشر.",
       "store.no_item_matched": () => "لم تطابق أي كلمة أحد المعايير الاثني عشر.",
     },
@@ -229,6 +237,7 @@ const STR = {
 };
 
 const state = { lang: "en", langChosen: false, thread: [], context: null, contextItem: null,
+                lastMessage: null,
                 record: null, plan: null, result: null, tokens: 0, usd: 0 };
 const T = () => STR[state.lang];
 const $ = (id) => document.getElementById(id);
@@ -436,13 +445,27 @@ function flags(e) {
   return [one(e.examined, f.examined), one(e.imaging, f.imaging), one(e.referred, f.referred)].join(" · ");
 }
 
+// One line naming what her last message did to the record, from the store
+// stage: each item added or updated, or plainly nothing.
+function changeLine(rec) {
+  const m = state.lastMessage;
+  if (!m) return null;
+  const t = T();
+  const name = (id) => label(rec.criteria.find((c) => c.item === id) || { item: id, label: id });
+  const parts = m.changes.map((c) => t.changePart(name(c.item), c.change, t[c.presence]));
+  if (m.history) parts.push(t.changeHistory);
+  return el("p", { cls: `brief-change ${parts.length ? "" : "none"}`.trim(),
+                   text: parts.length ? t.changeLead(parts) : t.changeNone });
+}
+
 function renderBrief(rec) {
   const t = T();
   // Three columns: the six 1.3.1 items; 1.3.2 and supplementary; the counts,
   // her preference, her appointments and the source.
   const cols = [el("div", { cls: "brief-col" }), el("div", { cls: "brief-col" }),
                 el("div", { cls: "brief-col" })];
-  $("brief-body").replaceChildren(el("div", { cls: "brief-cols" }, ...cols));
+  $("brief-body").replaceChildren(...[changeLine(rec), el("div", { cls: "brief-cols" }, ...cols)]
+    .filter(Boolean));
   let body = cols[0];
   for (const group of ["1.3.1", "1.3.2", "supplementary"]) {
     if (group === "1.3.2") body = cols[1];
@@ -615,6 +638,7 @@ async function answerChoice(id, value, row, button) {
   for (const b of row.querySelectorAll("button")) b.disabled = true;
   button.classList.add("chosen");
   showError("");
+  state.lastMessage = null;   // a choice is not a message: its line would be stale
   try {
     if (id === "sensitive_questions") {
       await api("POST", "/consent", { topic: id, choice: value });
@@ -829,6 +853,9 @@ async function send(text) {
     if (state.contextItem) body.answering = state.contextItem;
     const result = await api("POST", "/narrative", body);
     state.result = result;
+    const stored = result.stages.find((s) => s.name === "store");
+    state.lastMessage = { changes: stored ? stored.changes || [] : [],
+                          history: Boolean(stored && stored.history_changed) };
     if (result.model.mode === "model" && result.cost) {
       state.tokens += result.cost.prompt_tokens + result.cost.completion_tokens;
       state.usd += result.cost.usd;
