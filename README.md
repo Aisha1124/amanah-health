@@ -204,6 +204,10 @@ visit reaches the third."
   The model is shown the question, but her words decide. A reply the rules
   cannot read is asked again in other words, so an unusual way of saying
   yes or no can take two tries.
+- **No reminder reaches her.** When the agent decides to wait for her next
+  period, it asks the held questions the next time she comes back, on or
+  after that date; she returns on her own. Nothing is sent to her: no
+  email, message or notification. Notifications are on the roadmap.
 - **A failed model call** falls back to rules silently. The guard's model
   column then still shows "allowed", as if the model had answered.
 - **Arabic:** the page is fully Arabic, but the downloaded text brief is in

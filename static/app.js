@@ -58,8 +58,10 @@ const STR = {
     contextNote: "Most women with endometriosis see three or more doctors over about seven years. Nothing she said at the first visit reaches the third.",
     brandCondition: "endometriosis",
     replyAsk: "Thank you. When you're ready:", tapHint: "Tap a question to answer it here.",
-    replyWait: (d) => `Thank you. Some questions are best answered during your period, so I'll ask them on ${d}.`,
-    replyWaitPlan: (next, appt, what) => `Your next period is due on ${next}, before your appointment on ${appt}, so I'll ask about ${what} then, when it's fresh. Until then, here is your brief as it stands.`,
+    // Nothing reaches her on that date (no reminder): she is asked when she
+    // next comes back, from then. Never "I'll ask you on 9 January".
+    replyWait: (d) => `Thank you. Some questions are best answered during your period, so I'll ask them next time you're here, from ${d}.`,
+    replyWaitPlan: (next, appt, what) => `Your next period is due on ${next}, before your appointment on ${appt}, so I'll ask about ${what} next time you're here, from ${next}, when it's fresh. Until then, here is your brief as it stands.`,
     // The period-bound items a wait holds, as she would say them: "bowel and bladder pain".
     heldPain: (items) => {
       const w = items.map((i) => ({ dysmenorrhoea: "period", cyclical_gi: "bowel", cyclical_urinary: "bladder" }[i] || i));
@@ -114,6 +116,7 @@ const STR = {
     briefReady: "Brief ready", briefReadyEmpty: "Brief ready: the record is empty",
     darkHalted: "Stopped at the guard: nothing stored, nothing planned.", darkRefused: "Not run — the guard refused this message.",
     darkOpening: "No message yet: this is the plan from the record as it stands.",
+    openingIdle: (n) => `${n} more steps run when you send a message (none sent yet)`,
     // the brief
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "Supplementary, not NICE criteria" },
     notMentionedGroup: (labels) => `Not mentioned yet: ${labels.join("; ")}.`,
@@ -155,7 +158,7 @@ const STR = {
     nextStep: {
       BRIEF: "That's everything I need for now. Your brief is below: you can print it or download it for your appointment.",
       ESCALATE: "That's everything I need for now. Your brief is below: print it or download it, and take it with you once you've booked an appointment.",
-      WAIT_UNTIL: "That's everything for now. I'll ask the rest on the date above; your brief is below in the meantime.",
+      WAIT_UNTIL: "That's everything for now. I'll ask the rest next time you're here, from the date above; your brief is below in the meantime.",
       ASK_NOW: "That's everything for now. Your brief is below.",
     },
     again: ["Understood.", "Of course.", "All right."],
@@ -246,8 +249,8 @@ const STR = {
     contextNote: "تراجع معظم النساء المصابات ببطانة الرحم المهاجرة ثلاثة أطباء أو أكثر على مدى نحو سبع سنوات. لا يصل شيء مما قالته في الزيارة الأولى إلى الثالثة.",
     brandCondition: "بطانة الرحم المهاجرة",
     replyAsk: "شكرًا لكِ. حين تكونين مستعدة:", tapHint: "اضغطي على سؤال للإجابة عنه هنا.",
-    replyWait: (d) => `شكرًا لكِ. بعض الأسئلة تكون إجابتها أدق أثناء الدورة، لذا سأطرحها في ${d}.`,
-    replyWaitPlan: (next, appt, what) => `دورتكِ القادمة متوقعة في ${next}، قبل موعدكِ في ${appt}، لذا سأسألكِ عن ${what} حينها، والتفاصيل حاضرة في ذهنكِ. حتى ذلك الحين، هذا ملخّصكِ كما هو.`,
+    replyWait: (d) => `شكرًا لكِ. بعض الأسئلة تكون إجابتها أدق أثناء الدورة، لذا سأطرحها عليكِ حين تعودين، ابتداءً من ${d}.`,
+    replyWaitPlan: (next, appt, what) => `دورتكِ القادمة متوقعة في ${next}، قبل موعدكِ في ${appt}، لذا سأسألكِ عن ${what} حين تعودين إلى هنا، ابتداءً من ${next}، والتفاصيل حاضرة في ذهنكِ. حتى ذلك الحين، هذا ملخّصكِ كما هو.`,
     heldPain: (items) => items.map((i) => ({ dysmenorrhoea: "ألم الدورة", cyclical_gi: "ألم الأمعاء", cyclical_urinary: "ألم المثانة" }[i] || i)).join(" و"),
     replyRefusedWait: "دورتكِ القادمة تأتي بعد موعدكِ، لذا سأسأل الآن:",
     replyBrief: "ملخّصكِ جاهز لتأخذيه إلى موعدكِ.",
@@ -297,6 +300,7 @@ const STR = {
     briefReady: "الملخّص جاهز", briefReadyEmpty: "الملخّص جاهز: السجلّ فارغ",
     darkHalted: "توقّف عند الحارس: لم يُحفظ شيء، ولم يُخطَّط شيء.", darkRefused: "لم يُشغَّل — رفض الحارس هذه الرسالة.",
     darkOpening: "لا رسالة بعد: هذه هي الخطة من السجلّ كما هو.",
+    openingIdle: (n) => `${n} خطوات أخرى تعمل حين ترسلين رسالة (لم تُرسَل أي رسالة بعد)`,
     group: { "1.3.1": "NICE NG73 1.3.1", "1.3.2": "NICE NG73 1.3.2 [2024]", supplementary: "معايير إضافية، ليست من NICE" },
     notMentionedGroup: (labels) => `لم يُذكر بعد: ${labels.join("؛ ")}.`,
     inAnswerTo: "إجابةً عن:", saidTimes: (n) => `قالته ${n} مرات`,
@@ -333,7 +337,7 @@ const STR = {
     nextStep: {
       BRIEF: "هذا كل ما أحتاجه الآن. ملخّصكِ في الأسفل: يمكنكِ طباعته أو تنزيله لموعدكِ.",
       ESCALATE: "هذا كل ما أحتاجه الآن. ملخّصكِ في الأسفل: اطبعيه أو نزّليه، وخذيه معكِ حين تحجزين موعدًا.",
-      WAIT_UNTIL: "هذا كل شيء الآن. سأسأل الباقي في التاريخ المذكور أعلاه؛ ملخّصكِ في الأسفل حتى ذلك الحين.",
+      WAIT_UNTIL: "هذا كل شيء الآن. سأسأل الباقي حين تعودين، ابتداءً من التاريخ المذكور أعلاه؛ ملخّصكِ في الأسفل حتى ذلك الحين.",
       ASK_NOW: "هذا كل شيء الآن. ملخّصكِ في الأسفل.",
     },
     again: ["فهمت.", "بالتأكيد.", "حسنًا."],
@@ -1470,6 +1474,20 @@ function renderStages(result, animate = true) {
     }
     if (stage) $("rail-fill").style.height = `${((i + 1) / STAGES.length) * 100}%`;
   };
+  if (result.opening) {
+    // No message yet: the decision first, then the four message stages,
+    // folded into one closed line beneath it (they have nothing to show).
+    items.forEach((li, i) => complete(i));
+    const ran = items.filter((li, i) => result.stages.some((s) => s.name === STAGES[i]));
+    const idle = items.filter((li) => !ran.includes(li));
+    list.append(...ran);
+    if (idle.length) {
+      list.append(el("li", { cls: "stage-idle-group" },
+        el("details", {}, el("summary", { text: t.openingIdle(idle.length) }), el("ol", { cls: "stages" }, ...idle))));
+    }
+    $("rail-fill").style.height = "100%";
+    return;
+  }
   if (!animate || reduced) {
     items.forEach((li, i) => { list.append(li); complete(i); });
     return;

@@ -259,9 +259,11 @@ _EXPLAIN = {
         "موعد دورتكِ القادمة، لذا أسأل الآن."),
     "wait.next_period": lambda f: Said(
         f"What is left is best answered during your period. Your next one is expected on "
-        f"{_day_en(f['next'])}, before your appointment, so I'll ask then.",
+        f"{_day_en(f['next'])}, before your appointment, so I'll ask next time you're "
+        f"here, from then. (Nothing reaches you on that date: you come back.)",
         f"ما تبقّى يُجاب عنه أفضل أثناء الدورة. دورتكِ القادمة متوقعة في "
-        f"{_day_ar(f['next'])}، قبل موعدكِ، لذا سأسأل حينها."),
+        f"{_day_ar(f['next'])}، قبل موعدكِ، لذا سأسأل حين تعودين، ابتداءً من ذلك التاريخ. "
+        f"(لا يصلكِ شيء في ذلك التاريخ: أنتِ من تعودين.)"),
     "wait.refused": lambda f: Said(
         "What is left is best answered during a period, but your next one is expected "
         "after your appointment, so I'm asking now.",

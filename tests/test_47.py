@@ -127,9 +127,11 @@ class OverHttp(unittest.TestCase):
 
 class ThePage(unittest.TestCase):
     def test_the_decision_in_plain_words(self):
+        # 48: true to what it can do: asked when she is next here, from that date.
         self.assertIn("replyWaitPlan: (next, appt, what) => `Your next period is due on ${next}, "
-                      "before your appointment on ${appt}, so I'll ask about ${what} then, when "
-                      "it's fresh. Until then, here is your brief as it stands.`", JS)
+                      "before your appointment on ${appt}, so I'll ask about ${what} next time "
+                      "you're here, from ${next}, when it's fresh. Until then, here is your brief "
+                      "as it stands.`", JS)
         self.assertIn('cyclical_gi: "bowel", cyclical_urinary: "bladder"', JS)
 
     def test_how_i_decided_opens_on_the_sample_only(self):
