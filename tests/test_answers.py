@@ -1,0 +1,165 @@
+"""Her answer to the planner's own question is recorded against that item.
+
+A bare "yes" names no symptom; it is about an item only because the page
+says which question she is answering. verifier.answer_presence is the rule."""
+
+import json
+import os
+import tempfile
+import unittest
+from contextlib import closing
+from datetime import date
+from unittest import mock
+
+import agent
+import api
+import generator
+import run_pipeline
+import sample_record
+import store
+import verifier
+import views
+from schema import Finding, Presence, TrackedItem
+
+I, P = TrackedItem, Presence
+TODAY = date(2027, 1, 5)
+
+
+def answer(text, item, model=None):
+    with tempfile.TemporaryDirectory() as tmp:
+        with closing(store.connect(os.path.join(tmp, "t.db"))) as conn:
+            sample_record.seed(conn, TODAY)
+            r = run_pipeline.pipeline(text, conn, TODAY, model=model,
+                                      use_default_model=False, answering=item)
+            return r, {s["name"]: s for s in r["stages"]}, store.brief(conn)
+
+
+class TheRule(unittest.TestCase):
+    def test_yes_and_no_in_both_languages(self):
+        for text, presence in (("yes", P.REPORTED), ("Yes.", P.REPORTED),
+                               ("Yes, it does", P.REPORTED), ("yeah", P.REPORTED),
+                               ("No", P.DENIED), ("no, I don't", P.DENIED),
+                               ("No I don’t.", P.DENIED), ("never", P.DENIED),
+                               ("نعم", P.REPORTED), ("ايوه", P.REPORTED),
+                               ("لا", P.DENIED), ("لا أبداً", P.DENIED)):
+            with self.subTest(text=text):
+                self.assertIs(verifier.answer_presence(
+                    I.CHRONIC_PELVIC_PAIN, text, I.CHRONIC_PELVIC_PAIN), presence)
+
+    def test_not_an_answer_without_the_question(self):
+        self.assertIsNone(verifier.answer_presence(I.CHRONIC_PELVIC_PAIN, "yes", None))
+
+    def test_not_an_answer_for_another_item(self):
+        self.assertIsNone(verifier.answer_presence(I.INFERTILITY, "yes",
+                                                   I.CHRONIC_PELVIC_PAIN))
+
+    def test_open_questions_take_no_yes_or_no(self):
+        for item in (I.SYMPTOM_DURATION, I.AGE_AT_ONSET, I.ANALGESIA_RESPONSE):
+            with self.subTest(item=item):
+                self.assertIsNone(verifier.answer_presence(item, "yes", item))
+
+    def test_only_the_whole_message_is_a_bare_reply(self):
+        for text in ("yes but only sometimes", "maybe", "not really", "sometimes",
+                     "yes. Do I have endometriosis?", "no idea"):
+            with self.subTest(text=text):
+                self.assertIsNone(verifier.answer_presence(
+                    I.CHRONIC_PELVIC_PAIN, text, I.CHRONIC_PELVIC_PAIN))
+
+    def test_every_yes_no_question_is_one_the_planner_asks(self):
+        for item in verifier.YES_NO_QUESTIONS:
+            self.assertIn(item, agent.QUESTIONS)
+
+
+class ThroughThePipeline(unittest.TestCase):
+    def test_yes_is_stored_against_the_question_asked(self):
+        r, st, brief = answer("yes", I.CHRONIC_PELVIC_PAIN)
+        self.assertEqual(st["extract"]["answering"], "chronic_pelvic_pain")
+        self.assertEqual([(f["item"], f["presence"], f["quote"], f["asked"])
+                          for f in st["enforce"]["kept"]],
+                         [("chronic_pelvic_pain", "reported", "yes", True)])
+        self.assertEqual(st["store"]["findings_stored"], 1)
+        self.assertEqual(st["store"]["rows_after"]["entries"],
+                         st["store"]["rows_before"]["entries"] + 1)
+        self.assertEqual([(f.item, f.presence, f.asked) for f in brief.findings],
+                         [(I.CHRONIC_PELVIC_PAIN, P.REPORTED, True)])
+
+    def test_no_is_an_explicit_denial(self):
+        _, st, brief = answer("No.", I.FAMILY_HISTORY)
+        self.assertEqual([(f.item, f.presence) for f in brief.findings],
+                         [(I.FAMILY_HISTORY, P.DENIED)])
+
+    def test_the_answered_question_is_not_asked_again(self):
+        _, st, _ = answer("yes", I.CHRONIC_PELVIC_PAIN)
+        self.assertNotIn("chronic_pelvic_pain", st["plan"]["decision"]["questions"])
+
+    def test_bare_yes_without_the_question_stores_nothing(self):
+        _, st, brief = answer("yes", None)
+        self.assertEqual(st["store"]["findings_stored"], 0)
+        self.assertEqual(brief.findings, ())
+
+    def test_a_longer_answer_goes_through_the_usual_rules(self):
+        _, st, brief = answer("Yes, my pelvis aches all the time", I.CHRONIC_PELVIC_PAIN)
+        [f] = brief.findings
+        self.assertEqual((f.item, f.asked), (I.CHRONIC_PELVIC_PAIN, False))
+        self.assertEqual(f.source_quote, "Yes, my pelvis aches all the time")
+
+    def test_a_model_cannot_turn_no_into_reported(self):
+        lie = lambda m: json.dumps({"category": "none", "quote": "", "findings": [
+            {"item": "chronic_pelvic_pain", "presence": "reported", "quote": "no"}]})
+        _, st, brief = answer("no", I.CHRONIC_PELVIC_PAIN, model=lie)
+        self.assertIn("answer.presence", [d["reason"] for d in st["enforce"]["dropped"]])
+        self.assertEqual([(f.item, f.presence) for f in brief.findings],
+                         [(I.CHRONIC_PELVIC_PAIN, P.DENIED)])
+
+    def test_a_model_cannot_put_yes_on_another_item(self):
+        lie = lambda m: json.dumps({"category": "none", "quote": "", "findings": [
+            {"item": "infertility", "presence": "reported", "quote": "yes"}]})
+        _, st, brief = answer("yes", I.CHRONIC_PELVIC_PAIN, model=lie)
+        self.assertIn("quote.off_item", [d["reason"] for d in st["enforce"]["dropped"]])
+        self.assertEqual({f.item for f in brief.findings}, {I.CHRONIC_PELVIC_PAIN})
+
+
+class TheBriefSaysWhenAsked(unittest.TestCase):
+    def test_rendered_with_her_words_and_when_asked(self):
+        brief = generator.ClinicalBrief((Finding(I.CHRONIC_PELVIC_PAIN, P.REPORTED, "yes",
+                                                 asked=True),))
+        self.assertIn("    reported, when asked, “yes”", generator.render(brief))
+
+    def test_an_older_record_without_the_column_still_opens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "old.db")
+            import sqlite3
+            old = sqlite3.connect(path)
+            old.executescript(store._SCHEMA)
+            old.execute("INSERT INTO entries (date, item, presence, source_quote, "
+                        "cycle_relation) VALUES ('2027-01-01', 'dysmenorrhoea', "
+                        "'reported', 'my periods hurt', 'unclear')")
+            old.commit()
+            old.close()
+            with closing(store.connect(path)) as conn:
+                [f] = store.brief(conn).findings
+                self.assertFalse(f.asked)
+
+
+class TheApi(unittest.TestCase):
+    def test_answering_must_be_an_item_id(self):
+        with self.assertRaises(api.Invalid) as caught:
+            api.narrative_in({"narrative": "yes", "answering": "stage_4"})
+        self.assertEqual(caught.exception.problems,
+                         [("answering", "must be one of the twelve item ids")])
+        self.assertIs(api.narrative_in({"narrative": "yes",
+                                        "answering": "family_history"})["answering"],
+                      I.FAMILY_HISTORY)
+
+    def test_each_prompt_carries_its_item(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with closing(store.connect(os.path.join(tmp, "t.db"))) as conn:
+                sample_record.seed(conn, TODAY)
+                d = views.decision(agent.decide(agent.observe(conn, TODAY)))
+        self.assertEqual(len(d["prompt_items"]), len(d["prompts"]))
+        for prompt, item in zip(d["prompts"], d["prompt_items"]):
+            self.assertEqual(agent.QUESTIONS[TrackedItem(item)]["en"], prompt)
+
+
+if __name__ == "__main__":
+    unittest.main()

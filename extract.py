@@ -200,6 +200,20 @@ def _clause_candidates(clause: str) -> list[dict[str, str]]:
     return candidates
 
 
+def answer_candidates(narrative: str,
+                      answering: TrackedItem | None) -> list[dict[str, str]]:
+    """Her bare "yes" or "no" to the question asked about `answering`, as a
+    candidate for that item. The rule is verifier.answer_presence; the
+    verifier re-checks it, so this proposes and nothing more."""
+    if answering is None:
+        return []
+    presence = verifier.answer_presence(answering, narrative, answering)
+    if presence is None or not safety.check(narrative).allowed:
+        return []
+    return [{"item": answering.value, "presence": presence.value,
+             "quote": narrative.strip(), "cycle_relation": "unclear"}]
+
+
 # --- extract -----------------------------------------------------------------
 
 @dataclass(frozen=True)

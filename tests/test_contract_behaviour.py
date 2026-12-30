@@ -39,7 +39,7 @@ def propose_with_fabrication(narrative, model=None, use_default_model=True):
     return from_model + [dict(FABRICATED)], from_rules, used
 
 
-def bypass(candidates, narrative):
+def bypass(candidates, narrative, answering=None):
     """What the pipeline would do with no _enforce: trust every candidate."""
     return Verification(tuple(
         Finding(TrackedItem(c["item"]), Presence(c["presence"]), c["quote"])

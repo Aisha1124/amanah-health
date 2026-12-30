@@ -49,6 +49,7 @@ import verifier
 import views
 from brief import count_section, findings_section, history_section
 from safety import Category
+from schema import TrackedItem
 
 Out = Callable[[str], None]
 
@@ -151,11 +152,13 @@ def _begin(on_event: Event, n: int, name: str) -> None:
 
 def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
              appointment: date | None = None, model: extract.Model | None = None,
-             use_default_model: bool = True, on_event: Event = _nothing) -> dict:
+             use_default_model: bool = True, on_event: Event = _nothing,
+             answering: TrackedItem | None = None) -> dict:
     """guard -> extract -> enforce -> store -> plan -> verify -> render.
 
     Returns {"notice", "model", "stages": [...], "halted", "warned"}. A rule
     urgent halts after the guard stage: nothing is stored or planned.
+    `answering` is the item whose question (agent.QUESTIONS) she is answering.
     """
     narrative, notice = cap(safety.unwrap(narrative))
     use_model = model or (extract.default_model() if use_default_model else None)
@@ -221,12 +224,14 @@ def pipeline(narrative: str, conn: sqlite3.Connection, today: date,
     _begin(on_event, 2, "extract")
     from_model, from_rules, used_model = extract.propose_split(
         narrative, use_model, use_default_model=False)
+    from_rules += extract.answer_candidates(narrative, answering)
     candidates = from_model + from_rules  # the pooled path: both, always
     end({"n": 2, "name": "extract", "used_model": used_model, "pooled": True,
+         "answering": answering.value if answering else None,
          "candidates": _sourced(from_model, from_rules)})
 
     _begin(on_event, 3, "enforce")
-    checked = generator._enforce(candidates, narrative)
+    checked = generator._enforce(candidates, narrative, answering)
     end({"n": 3, "name": "enforce",
          "kept": [views.finding(f) for f in checked.findings],
          "dropped": [{"reason": d.reason, **views.candidate(d.candidate)}

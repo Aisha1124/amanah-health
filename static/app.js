@@ -45,6 +45,7 @@ const STR = {
     // states
     reported: "reported", denied: "denied", not_mentioned: "not mentioned", not_asked: "not asked",
     cycle: { cyclical: "cyclical", non_cyclical: "not cyclical", unclear: "unclear" },
+    whenAsked: "when asked",
     tally131: (t) => `${t.reported} reported · ${t.denied} denied · ${t.not_mentioned} not mentioned${t.not_asked ? ` · ${t.not_asked} not asked` : ""}`,
     family132: "family history:",
     // the thread
@@ -121,6 +122,7 @@ const STR = {
     waitUntil: (d) => `انتظار حتى ${d}`, undated: (n) => `${n} ${n === 1 ? "تقرير" : "تقارير"}، دون تاريخ`,
     reported: "مُبلَّغ عنه", denied: "نفته", not_mentioned: "لم يُذكر", not_asked: "لم يُسأل",
     cycle: { cyclical: "دوري", non_cyclical: "غير دوري", unclear: "غير واضح" },
+    whenAsked: "عند سؤالها",
     tally131: (t) => `${t.reported} مُبلَّغ · ${t.denied} منفي · ${t.not_mentioned} لم يُذكر${t.not_asked ? ` · ${t.not_asked} لم يُسأل` : ""}`,
     family132: "التاريخ العائلي:",
     you: "أنتِ", agent: "أمانة",
@@ -184,7 +186,7 @@ const STR = {
   },
 };
 
-const state = { lang: "en", langChosen: false, thread: [], context: null,
+const state = { lang: "en", langChosen: false, thread: [], context: null, contextItem: null,
                 record: null, plan: null, result: null, tokens: 0, usd: 0 };
 const T = () => STR[state.lang];
 const $ = (id) => document.getElementById(id);
@@ -406,7 +408,7 @@ function renderBrief(rec) {
         for (const f of said) {
           item.append(el("p", { cls: `quote ${f.presence === "denied" ? "denied" : ""}`, dir: "auto" },
             document.createTextNode(`“${f.quote}”`),
-            el("span", { cls: "meta", text: `${t[f.presence]}${f.cycle_relation !== "unclear" ? " · " + t.cycle[f.cycle_relation] : ""}` })));
+            el("span", { cls: "meta", text: `${t[f.presence]}${f.cycle_relation !== "unclear" ? " · " + t.cycle[f.cycle_relation] : ""}${f.asked ? " · " + t.whenAsked : ""}` })));
         }
       } else if (c.presence === "not_asked") {
         // A choice she made is not silence: said in the system's own words.
@@ -501,11 +503,11 @@ function appendDecision(li, d) {
   if (lead) li.append(el("p", { text: lead }));
   if (d.prompts.length) {
     const qs = el("div", { cls: "asks" });
-    for (const q of d.prompts) {
+    d.prompts.forEach((q, i) => {
       const b = el("button", { cls: "ask", text: q, dir: "auto", attrs: { type: "button" } });
-      b.addEventListener("click", () => setContext(q));
+      b.addEventListener("click", () => setContext(q, (d.prompt_items || [])[i] || null));
       qs.append(b);
-    }
+    });
     li.append(qs, el("p", { cls: "hint", text: t.tapHint }));
   }
   if (d.held_prompts && d.held_prompts.length) {
@@ -525,8 +527,11 @@ function appendDecision(li, d) {
   }
 }
 
-function setContext(question) {
+// `item` tells the server which question she is answering, so a bare "yes"
+// or "no" is recorded against it (verifier.answer_presence).
+function setContext(question, item = null) {
   state.context = question;
+  state.contextItem = item;
   $("context-text").textContent = question;
   $("context").hidden = false;
   $("narrative").focus();
@@ -534,6 +539,7 @@ function setContext(question) {
 
 function clearContext() {
   state.context = null;
+  state.contextItem = null;
   $("context").hidden = true;
 }
 
@@ -742,6 +748,7 @@ async function send(text) {
   try {
     const body = { narrative: text };
     if ($("appointment").value) body.appointment = $("appointment").value;
+    if (state.contextItem) body.answering = state.contextItem;
     const result = await api("POST", "/narrative", body);
     state.result = result;
     if (result.model.mode === "model" && result.cost) {

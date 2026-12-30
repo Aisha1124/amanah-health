@@ -20,6 +20,12 @@ Each failure is recorded with a readable reason id.
   quote.clinical_claim  the quote carries no staging or diagnosis claim;
                         those are reports and belong in encounters
 
+One exception to quote.off_item, and only one: a bare "yes" or "no" that is
+her whole message, sent as the answer to the planner's yes/no question about
+that very item (answer_presence). It is kept, marked as asked, or dropped as
+  answer.partial        the quote is not her whole reply
+  answer.presence       the presence is not what she said ("no" is denied)
+
 Cyclicity is never taken from the candidate. cycle_of() derives it from her
 quote. A candidate that claimed cyclical or non_cyclical where her words
 carry no such marker keeps its finding, at the derived value, and the claim
@@ -322,6 +328,60 @@ def on_item(item: TrackedItem, norm: str) -> bool:
     return True
 
 
+# --- answers to the planner's own questions -----------------------------------
+# A bare "yes" or "no" names no symptom, so on_item can never place it. But
+# sent as the answer to the one fixed question the planner asked about an
+# item (agent.QUESTIONS), it IS about that item: the question gave the
+# topic, she gave the answer. answer_presence() is the whole rule:
+#
+#   - the page says which question she is answering (`answering`), and the
+#     candidate is for that item and no other;
+#   - that question is a plain yes/no one (YES_NO_QUESTIONS): "How old were
+#     you when the pain started?" is not, so "yes" answers nothing there;
+#   - her WHOLE message is one reply from a closed list, nothing more.
+#
+# "no" is an explicit denial and is stored as one. Anything longer is not an
+# answer here: it goes through on_item like everything else. Cyclicity is
+# still read from her words only, so a bare reply is always unclear.
+
+YES_NO_QUESTIONS = (I.CHRONIC_PELVIC_PAIN, I.DYSMENORRHOEA, I.DEEP_DYSPAREUNIA,
+                    I.CYCLICAL_GI, I.CYCLICAL_URINARY, I.INFERTILITY,
+                    I.FAMILY_HISTORY, I.MOVEMENT_POSTURE_PAIN, I.ORGASM_PAIN)
+
+_APOS = "['’]?"
+_YES = re.compile(
+    r"(yes|yeah|yep|yup)( (i do|it does|they do|i have|it has|they have|i am|"
+    r"it is|i did|it did|they did|definitely|always))?|i do|it does|i have|definitely"
+    r"|نعم|ايوه|ايوا|ايه|اي|اكيد|بلي")
+_NO = re.compile(
+    rf"(no|nope|nah)( (i don{_APOS}t|it doesn{_APOS}t|they don{_APOS}t|i haven{_APOS}t|"
+    rf"it hasn{_APOS}t|they haven{_APOS}t|i{_APOS}m not|it isn{_APOS}t|i didn{_APOS}t|"
+    rf"it didn{_APOS}t|they didn{_APOS}t|never))?|i don{_APOS}t|it doesn{_APOS}t|"
+    rf"i haven{_APOS}t|never"
+    r"|لا|لاء|كلا|ابدا|لا ابدا")
+
+
+def bare_reply(source: str) -> str:
+    """Her whole message, normalised, without the commas and end marks a
+    reply carries ("Yes, it does." is "yes it does")."""
+    norm = normalise(source).replace(",", " ").replace("،", " ")
+    return " ".join(norm.split()).strip(" .!?؟")
+
+
+def answer_presence(item: TrackedItem, source: str,
+                    answering: TrackedItem | None) -> Presence | None:
+    """REPORTED or DENIED if her whole message answers the yes/no question
+    asked about `item`; None if it is not such an answer."""
+    if answering is None or item is not answering or item not in YES_NO_QUESTIONS:
+        return None
+    reply = bare_reply(source)
+    if _YES.fullmatch(reply):
+        return Presence.REPORTED
+    if _NO.fullmatch(reply):
+        return Presence.DENIED
+    return None
+
+
 _STAGE_CLAIM = re.compile(
     r"\bstage\s*(\d|iv|i{1,3}|one|two|three|four)\b|\b(r?asrm|enzian)\b"
     r"|مرحله\s+(\d|(ال)?(اولي|ثانيه|ثالثه|رابعه))|(ال)?مرحله\s+(ال)?(اولي|ثانيه|ثالثه|رابعه)"
@@ -358,7 +418,8 @@ def _enum(kind, value):
         return None
 
 
-def verify_one(candidate: Any, source: str) -> Finding | Dropped:
+def verify_one(candidate: Any, source: str,
+               answering: TrackedItem | None = None) -> Finding | Dropped:
     if not isinstance(candidate, dict):
         return Dropped(candidate, "candidate.not_an_object")
     item = _enum(TrackedItem, candidate.get("item"))
@@ -374,6 +435,16 @@ def verify_one(candidate: Any, source: str) -> Finding | Dropped:
     if original is None:
         reason = "quote.quarantined" if in_quarantine(quote, source) else "quote.not_verbatim"
         return Dropped(candidate, reason)
+    answer = answer_presence(item, source, answering)
+    if answer is not None:
+        # Her whole message answers the question asked about this item. The
+        # quote must be all of it, and the presence must be what she said.
+        if bare_reply(original) != bare_reply(source):
+            return Dropped(candidate, "answer.partial")
+        if presence is not answer:
+            return Dropped(candidate, "answer.presence")
+        return Finding(item, presence, original, cycle_of(normalise(original)),
+                       asked=True)
     if not on_item(item, normalise(original)):
         return Dropped(candidate, "quote.off_item")
     if _clinical_claim(item, original):
@@ -383,12 +454,14 @@ def verify_one(candidate: Any, source: str) -> Finding | Dropped:
     return Finding(item, presence, original, cycle_of(normalise(original)))
 
 
-def verify(candidates: Iterable[Any], source: str) -> Verification:
-    """Every candidate is checked; only fully verified Findings come out."""
+def verify(candidates: Iterable[Any], source: str,
+           answering: TrackedItem | None = None) -> Verification:
+    """Every candidate is checked; only fully verified Findings come out.
+    `answering` is the item whose question her message answers, if any."""
     findings: list[Finding] = []
     dropped: list[Dropped] = []
     for c in candidates:
-        result = verify_one(c, source)
+        result = verify_one(c, source, answering)
         if isinstance(result, Dropped):
             dropped.append(result)
             continue

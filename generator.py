@@ -108,11 +108,14 @@ def _her_words(quote: str, narrative: str) -> str | None:
     return narrative[spans[at][0]:spans[at + len(needle) - 1][1]]
 
 
-def _enforce(candidates: list[Any], narrative: str) -> Verification:
+def _enforce(candidates: list[Any], narrative: str,
+             answering: TrackedItem | None = None) -> Verification:
     """Drop any untracked item and any quote not verbatim in her narrative.
 
     "Verbatim" folds only what _fold folds. The quote kept is HER original
     characters, sliced from the narrative, never the candidate's spelling.
+    `answering` is the item whose question she is answering, if any: see
+    verifier.answer_presence.
     """
     passed: list[Any] = []
     dropped: list[Dropped] = []
@@ -130,7 +133,7 @@ def _enforce(candidates: list[Any], narrative: str) -> Verification:
 
         passed.append({**c, "quote": original})
 
-    checked = verifier.verify(passed, narrative)
+    checked = verifier.verify(passed, narrative, answering)
     return Verification(_once_per_item(checked.findings),
                         tuple(dropped) + checked.dropped)
 

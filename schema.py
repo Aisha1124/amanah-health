@@ -96,6 +96,9 @@ class Finding:
     presence: Presence
     source_quote: str
     cycle_relation: CycleRelation = CycleRelation.UNCLEAR
+    # True when her words answer the planner's question on this item ("yes"),
+    # rather than her raising it herself. The brief says "when asked".
+    asked: bool = False
 
     def __post_init__(self) -> None:
         checks = (
@@ -103,6 +106,7 @@ class Finding:
             ("presence", Presence),
             ("source_quote", str),
             ("cycle_relation", CycleRelation),
+            ("asked", bool),
         )
         for name, kind in checks:
             if not isinstance(getattr(self, name), kind):

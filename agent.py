@@ -165,6 +165,7 @@ class Decision:
     rationale: str
     questions: tuple[TrackedItem, ...] = ()
     prompts: tuple[str, ...] = ()   # the questions as she will read them
+    prompt_items: tuple[TrackedItem | None, ...] = ()  # each prompt's item; None: a date
     dates_for: tuple[str, ...] = () # clinicians whose appointment date is asked
     until: date | None = None
     offer_brief: bool = False       # hand her the brief as it stands, now
@@ -245,6 +246,7 @@ def _ask(obs: Observation, rule: str, items, why: str) -> Decision:
     prompts = tuple(QUESTIONS[x][lang] if kind == "item"
                     else DATE_QUESTION[lang].format(who=x) for kind, x in queue)
     return Decision(Action.ASK_NOW, rule, why, prompts=prompts,
+                    prompt_items=tuple(x if kind == "item" else None for kind, x in queue),
                     questions=tuple(x for kind, x in queue if kind == "item"),
                     dates_for=tuple(x for kind, x in queue if kind == "date"),
                     choices=tuple(choices), language=lang)

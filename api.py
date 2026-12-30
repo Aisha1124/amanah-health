@@ -7,8 +7,9 @@ With AMANAH_DB unset, it serves a fresh SYNTHETIC sample record
 "sample": true so the page labels it. Set AMANAH_DB for a real record.
 
   POST /narrative   the full pipeline; every stage with its rule names,
-                    kept and dropped candidates with reasons, the plan, the brief
-  GET  /record      findings, encounters, period starts
+                    kept and dropped candidates with reasons, the plan, the brief;
+                    "answering": an item id when she replies to its question
+  GET  /record     findings, encounters, period starts
   POST /encounter   append an appointment (date omitted = not given)
   POST /consent     her answer on questions about sex: yes | not_relevant | prefer_not
   POST /preference  whether she would prefer a female clinician
@@ -52,6 +53,7 @@ import run_pipeline
 import sample_record
 import store
 import views
+from schema import TrackedItem
 
 log = logging.getLogger("amanah.api")
 mimetypes.add_type("font/woff2", ".woff2")  # not in every platform's table
@@ -158,11 +160,19 @@ def _only(body: dict, allowed: set[str], problems: list) -> None:
 
 def narrative_in(body: dict) -> dict:
     problems: list = []
-    _only(body, {"narrative", "appointment", "use_model"}, problems)
+    _only(body, {"narrative", "appointment", "use_model", "answering"}, problems)
     out = {"narrative": _text(body, "narrative", problems, required=True, low=1,
                               high=run_pipeline.MAX_CHARS),
            "appointment": _date(body, "appointment", problems),
-           "use_model": _flag(body, "use_model", problems, default=True)}
+           "use_model": _flag(body, "use_model", problems, default=True),
+           "answering": None}
+    # The item whose question she is answering: one of the twelve ids, or absent.
+    answering = _text(body, "answering", problems, high=64) or None
+    if answering is not None:
+        try:
+            out["answering"] = TrackedItem(answering)
+        except ValueError:
+            problems.append(("answering", "must be one of the twelve item ids"))
     if problems:
         raise Invalid(problems)
     return out
@@ -189,7 +199,8 @@ def post_narrative(body: dict) -> dict:
     with _NARRATIVE_LOCK, closing(store.connect()) as conn:
         result = run_pipeline.pipeline(args["narrative"], conn, date.today(),
                                        args["appointment"],
-                                       use_default_model=args["use_model"])
+                                       use_default_model=args["use_model"],
+                                       answering=args["answering"])
     log.info("narrative chars=%d %s", len(args["narrative"]), summary(result))
     return result
 

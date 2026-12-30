@@ -145,6 +145,30 @@ extractor and every model candidate, so a model cannot get round it:
 A model that puts "the cramps are unbearable and I cannot go to work" on
 chronic pelvic pain is dropped as `quote.off_item`.
 
+## A bare "yes" or "no" answers the question that was asked
+
+"Yes" names no symptom, so on its own it maps to no item. When she taps one
+of the planner's questions and replies, the page sends which item that
+question is about (`"answering": "chronic_pelvic_pain"`).
+`verifier.answer_presence` then records her reply against that item, and
+only when all of these hold:
+
+- the candidate is for the item she is answering, and no other;
+- that item's question (`agent.QUESTIONS`) is a plain yes/no question
+  (`verifier.YES_NO_QUESTIONS`). Duration, age at onset and the two-part
+  painkiller question are not, so "yes" answers nothing there;
+- her **whole** message is one reply from a closed list ("yes", "yes it
+  does", "no", "no I don't", "never", نعم, ايوه, لا, ...).
+
+"No" is an explicit denial and is stored as one. The quote is still her own
+word, verbatim, and cyclicity is still read from her words only, so it is
+`unclear`. The brief marks such a finding `when asked`: a clinician can see
+it was a prompted answer, not something she raised herself. A model cannot
+use the exception to change what she said (`answer.presence`), quote part of
+it (`answer.partial`), or move it to another item (`quote.off_item`).
+Anything longer than a bare reply ("yes, my pelvis aches all the time") goes
+through the usual rules.
+
 ## Cyclicity comes from her words
 
 The model may propose a cycle relation, but `verifier.cycle_of` decides it

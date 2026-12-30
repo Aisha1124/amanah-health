@@ -93,7 +93,10 @@ def findings_section(brief: ClinicalBrief) -> Section:
             for f in said:
                 cycle = (_CYCLE[f.cycle_relation]
                          if f.presence is Presence.REPORTED else "")
-                lines.append((_system(f"    {_STATUS[f.presence]}{cycle}, "),
+                # "when asked": her answer to the question on this item, not
+                # something she raised herself. The words are still hers.
+                asked = " when asked," if f.asked else ""
+                lines.append((_system(f"    {_STATUS[f.presence]}{cycle},{asked} "),
                               Segment(f.source_quote, Voice.HER)))
     return Section("findings", tuple(lines))
 

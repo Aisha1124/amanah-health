@@ -81,7 +81,22 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(_SCHEMA + "".join(_GUARD.format(t=t) for t in TABLES))
+    _add_columns(conn)
     return conn
+
+
+# Additive migrations: a new nullable column, never a changed or dropped one.
+# A NULL in an older row means what the column's default meant before it existed.
+_COLUMNS = (("entries", "answered", "INTEGER"),   # 1: her answer to our question
+            )
+
+
+def _add_columns(conn: sqlite3.Connection) -> None:
+    for table, column, kind in _COLUMNS:
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            with conn:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
 # An encounter whose date she did not give. The column is NOT NULL and
@@ -125,10 +140,11 @@ def add_entry(
     with conn:
         cur = conn.execute(
             "INSERT INTO entries (date, item, presence, source_quote,"
-            " cycle_relation, cycle_day, supersedes) VALUES (?,?,?,?,?,?,?)",
+            " cycle_relation, cycle_day, supersedes, answered)"
+            " VALUES (?,?,?,?,?,?,?,?)",
             (_iso(on), finding.item.value, finding.presence.value,
              finding.source_quote, finding.cycle_relation.value,
-             cycle_day, supersedes),
+             cycle_day, supersedes, 1 if finding.asked else None),
         )
     return cur.lastrowid
 
@@ -141,16 +157,17 @@ def brief(conn: sqlite3.Connection) -> ClinicalBrief:
     stay hidden. An exact repeat (same item, presence and quote) appears once.
     """
     rows = conn.execute(_current("entries") + " ORDER BY id").fetchall()
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str, str, bool]] = set()
     findings = []
     for r in rows:
-        key = (r["item"], r["presence"], r["source_quote"])
+        key = (r["item"], r["presence"], r["source_quote"], bool(r["answered"]))
         if key in seen:
             continue
         seen.add(key)
         findings.append(Finding(
             TrackedItem(r["item"]), Presence(r["presence"]),
             r["source_quote"], CycleRelation(r["cycle_relation"]),
+            asked=bool(r["answered"]),
         ))
     declined = consent(conn, SENSITIVE) in DECLINED
     return ClinicalBrief(tuple(findings),

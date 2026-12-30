@@ -18,7 +18,7 @@ from schema import NICE, NICE_FAMILY, NOT_ASKED_REASON, SUPPLEMENTARY, TrackedIt
 def finding(f) -> dict:
     return {"item": f.item.value, "label": f.item.label, "source": f.item.source,
             "presence": f.presence.value, "quote": f.source_quote,
-            "cycle_relation": f.cycle_relation.value}
+            "cycle_relation": f.cycle_relation.value, "asked": f.asked}
 
 
 def encounter(e) -> dict:
@@ -37,6 +37,7 @@ def candidate(c: Any) -> dict:
 def decision(d: agent.Decision) -> dict:
     return {"action": d.action.value, "rule": d.rule, "rationale": d.rationale,
             "questions": [i.value for i in d.questions], "prompts": list(d.prompts),
+            "prompt_items": [i.value if i else None for i in d.prompt_items],
             "dates_for": list(d.dates_for),
             "until": d.until.isoformat() if d.until else None,
             "offer_brief": d.offer_brief,
