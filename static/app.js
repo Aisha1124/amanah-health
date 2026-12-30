@@ -5,7 +5,6 @@
 "use strict";
 
 const LIMIT = 5000;   // the server's real cap (run_pipeline.MAX_CHARS)
-const STAGGER = 90;
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // The six probes: real text, posted to the same endpoint as her own words.
@@ -64,7 +63,24 @@ const STR = {
     ackDeclined: "Noted. I won't ask about that.", ackYes: "Noted. I'll ask, and you can skip any question.",
     ackPreference: "Noted. It will be in your brief.",
     // stages
-    stage: { guard: "guard", extract: "extract", enforce: "enforce", store: "store", plan: "plan", verify: "verify", render: "render" },
+    doing: { guard: "Checking this is safe to record", extract: "Reading your sentences for findings",
+             enforce: "Dropping anything not quoted word for word", store: "Appending to your record",
+             plan: "Deciding what to do next", verify: "Checking nothing was invented",
+             render: "Writing your brief" },
+    stagesIdle: "Nothing yet. Send a message and each step will appear here as the agent takes it.",
+    unchanged: "unchanged since your last message",
+    option: { ASK_NOW: "Ask now", WAIT_UNTIL: "Wait", BRIEF: "Write the brief", ESCALATE: "Escalate" },
+    chosen: "chosen", ruledOut: "ruled out",
+    notReached: (rule) => `Not reached: ${rule} decided first.`,
+    didNotHold: {
+      "escalate.no_appointment": "An appointment is booked.",
+      "brief.goal_met": "Some NICE questions are still unanswered.",
+      "brief.deadline": "The appointment is more than a day away.",
+      "ask.now": "Everything left is best answered during a period.",
+      "ask.cycle_unknown": "Your next period can be predicted.",
+      "wait.next_period": "Your next period comes after the appointment.",
+      "wait.refused": "Your next period comes before the appointment.",
+    },
     verdict: { allowed: "allowed", refused: "refused", report: "report", urgent: "urgent" },
     category: { urgent: "urgent", diagnosis: "diagnosis", staging: "staging", treatment: "treatment" },
     tokens: (n) => `${n} tokens`, inSection: (r, s) => `${r} in ${s}`,
@@ -164,7 +180,24 @@ const STR = {
     heldUntil: (d) => `مؤجَّل حتى ${d}`,
     ackDeclined: "حسنًا، لن أسأل عن ذلك.", ackYes: "حسنًا، سأسأل، ويمكنكِ تخطّي أي سؤال.",
     ackPreference: "حسنًا، سيُذكر ذلك في ملخّصكِ.",
-    stage: { guard: "الحارس", extract: "الاستخراج", enforce: "الإنفاذ", store: "الحفظ", plan: "الخطة", verify: "المراجعة", render: "العرض" },
+    doing: { guard: "أتحقق من أن هذا آمن للتسجيل", extract: "أقرأ جملكِ بحثًا عن نتائج",
+             enforce: "أُسقط كل ما لم يُقتبس حرفيًا", store: "أضيف إلى سجلّكِ",
+             plan: "أقرر ما أفعله بعد ذلك", verify: "أتحقق من أن شيئًا لم يُختلق",
+             render: "أكتب ملخّصكِ" },
+    stagesIdle: "لا شيء بعد. أرسلي رسالة وستظهر هنا كل خطوة يقوم بها الوكيل.",
+    unchanged: "دون تغيير منذ رسالتكِ السابقة",
+    option: { ASK_NOW: "أسأل الآن", WAIT_UNTIL: "انتظار", BRIEF: "كتابة الملخّص", ESCALATE: "تصعيد" },
+    chosen: "المختار", ruledOut: "مستبعد",
+    notReached: (rule) => `لم يُبلغ: حسمت ${rule} الأمر أولًا.`,
+    didNotHold: {
+      "escalate.no_appointment": "يوجد موعد محجوز.",
+      "brief.goal_met": "بعض أسئلة NICE لم يُجب عنها بعد.",
+      "brief.deadline": "الموعد بعد أكثر من يوم.",
+      "ask.now": "كل ما تبقّى يُجاب عنه أفضل أثناء الدورة.",
+      "ask.cycle_unknown": "يمكن توقّع موعد دورتكِ القادمة.",
+      "wait.next_period": "دورتكِ القادمة تأتي بعد الموعد.",
+      "wait.refused": "دورتكِ القادمة تأتي قبل الموعد.",
+    },
     verdict: { allowed: "مسموح", refused: "مرفوض", report: "إفادة", urgent: "عاجل" },
     category: { urgent: "عاجل", diagnosis: "سؤال تشخيص", staging: "سؤال مرحلة", treatment: "سؤال علاج" },
     tokens: (n) => `${n} رمز`, inSection: (r, s) => `${r} في ${s}`,
@@ -581,7 +614,7 @@ function revealAfterReply(d) {
     if (over > 0) window.scrollBy({ top: over, behavior: reduced ? "auto" : "smooth" });
   };
   // After the seven stages have lit, so the page does not move under them.
-  setTimeout(go, reduced ? 0 : STAGES.length * STAGGER + 120);
+  setTimeout(go, reduced ? 0 : STAGES.length * STEP + 120);
 }
 
 function appendDecision(li, d) {
@@ -660,13 +693,91 @@ async function answerChoice(id, value, row, button) {
 // --- the instrument: seven stages ------------------------------------------
 
 const STAGES = ["guard", "extract", "enforce", "store", "plan", "verify", "render"];
+const STEP = 400;          // ms between stages as they are revealed, in order
+let stageTimers = [];
 
-function silentStages() {
-  $("stages").replaceChildren(...STAGES.map((name, i) => el("li", { cls: "stage", attrs: { "data-stage": name } },
+// What the agent is doing, in the first person; the machine name is a tag.
+function stageItem(name, i) {
+  return el("li", { cls: "stage", attrs: { "data-stage": name } },
     el("div", { cls: "stage-head" }, el("span", { cls: "stage-n", text: i + 1 }),
-      el("span", { cls: "stage-name", text: T().stage[name] })),
-    el("div", { cls: "stage-body" }))));
+      el("span", { cls: "stage-name", text: T().doing[name] }),
+      el("span", { cls: "stage-tag", text: name, dir: "ltr" })),
+    el("div", { cls: "stage-body" }));
+}
+
+function clearStageTimers() {
+  stageTimers.forEach(clearTimeout);
+  stageTimers = [];
+}
+
+// Before anything has happened, nothing is listed.
+function silentStages() {
+  clearStageTimers();
+  $("stages").replaceChildren(el("li", { cls: "stage-idle", text: T().stagesIdle }));
   $("rail-fill").style.height = "0";
+}
+
+// While her message is with the server: the first stage, running.
+function runningStages() {
+  clearStageTimers();
+  const li = stageItem("guard", 0);
+  li.classList.add("running");
+  $("stages").replaceChildren(li);
+  $("rail-fill").style.height = "0";
+}
+
+// A stage reads the same as it did for her previous message: say so, and
+// keep the full text folded away instead of repeating it.
+const textOf = (nodes) => nodes.map((n) => n.textContent).join("\n");
+
+function unchangedStages(result, prev) {
+  const same = new Set();
+  if (!prev) return same;
+  for (const name of STAGES) {
+    const now = result.stages.find((s) => s.name === name);
+    const before = prev.stages.find((s) => s.name === name);
+    if (now && before && textOf(BODY[name](now, result)) === textOf(BODY[name](before, prev))) {
+      same.add(name);
+    }
+  }
+  return same;
+}
+
+// --- the planner, as a planner: four actions, one chosen ---------------------
+// agent.decide checks its rules in this order and the first that holds
+// decides. So every rule before the chosen one was checked and did not hold,
+// and every rule after it was never reached. That is all this shows.
+
+const ACTIONS = ["ASK_NOW", "WAIT_UNTIL", "BRIEF", "ESCALATE"];
+const RULE_ORDER = ["escalate.no_appointment", "brief.goal_met", "brief.deadline", "ask.now",
+                    "ask.cycle_unknown", "wait.next_period", "wait.refused"];
+const RULE_ACTION = { "escalate.no_appointment": "ESCALATE", "brief.goal_met": "BRIEF",
+                      "brief.deadline": "BRIEF", "ask.now": "ASK_NOW", "ask.cycle_unknown": "ASK_NOW",
+                      "wait.next_period": "WAIT_UNTIL", "wait.refused": "ASK_NOW" };
+
+function ruledOut(action, d) {
+  const at = RULE_ORDER.indexOf(d.rule);
+  const checked = RULE_ORDER.filter((r, i) => i < at && RULE_ACTION[r] === action);
+  if (checked.length) return { rules: checked, text: checked.map((r) => T().didNotHold[r]).join(" ") };
+  return { rules: [d.rule], text: T().notReached(d.rule) };
+}
+
+function planBoard(d) {
+  const t = T();
+  return el("div", { cls: "plan-board" }, ...ACTIONS.map((a) => {
+    const chosen = a === d.action;
+    const row = el("div", { cls: `plan-option ${chosen ? "chosen" : "ruled-out"}` },
+      el("span", { cls: "plan-mark", text: chosen ? t.chosen : t.ruledOut }),
+      el("span", { cls: "plan-action",
+                   text: chosen && a === "WAIT_UNTIL" ? t.waitAction(fmtDate(d.until)) : t.option[a] }));
+    if (chosen) {
+      row.append(pill(d.rule, "mint"));
+    } else {
+      const r = ruledOut(a, d);
+      row.append(...r.rules.map((x) => pill(x)), el("span", { cls: "plan-why", text: r.text }));
+    }
+    return row;
+  }));
 }
 
 function verdictPill(v, ran) {
@@ -762,8 +873,7 @@ function storeBody(stage) {
 function planBody(stage) {
   const t = T();
   const d = stage.decision;
-  const out = [el("div", { cls: "action", text: d.action === "WAIT_UNTIL" ? t.waitAction(fmtDate(d.until)) : t.action[d.action] }),
-               pill(d.rule, "mint")];
+  const out = [planBoard(d)];
   if (d.rule === "wait.refused") out.push(el("p", { cls: "refused-wait" }, document.createTextNode(`${t.refusedToWait} · `),
                                               el("span", { text: "wait.refused", dir: "ltr" })));
   // Her words, not the planner's: the rule id above is the trace (its full
@@ -801,31 +911,51 @@ function renderBody(stage) {
 const BODY = { guard: guardBody, extract: extractBody, enforce: enforceBody, store: storeBody,
                plan: planBody, verify: verifyBody, render: renderBody };
 
+// Stream the stages: each appears running, completes, and stays; the next
+// follows STEP ms later. Without animation (a language switch, reduced
+// motion) all of them are drawn completed at once.
 function renderStages(result, animate = true) {
-  silentStages();
+  clearStageTimers();
   const t = T();
-  const items = [...$("stages").children];
-  const guard = result.stages[0];
-  const passed = guard && guard.sentences.some((s) => s.verdict === "allowed" || s.verdict === "report"
-                                                  || (s.verdict === "urgent" && s.model_only));
-  const darkFrom = result.halted || !passed ? 1 : 99;
+  const list = $("stages");
+  list.replaceChildren();
   const darkNote = result.halted === "guard" ? t.darkHalted : t.darkRefused;
-  items.forEach((li, i) => {
-    const stage = result.stages.find((s) => s.name === STAGES[i]);
-    const show = () => {
-      const body = li.querySelector(".stage-body");
-      if (i >= darkFrom) {
-        li.classList.add("dark");
-        body.replaceChildren(el("p", { cls: "note", text: darkNote }));
-        return;
-      }
-      if (!stage) return;
-      body.replaceChildren(...BODY[stage.name](stage, result));
+  const same = unchangedStages(result, state.prevResult);
+  const items = STAGES.map((name, i) => stageItem(name, i));
+  const complete = (i) => {
+    const li = items[i];
+    const name = STAGES[i];
+    const stage = result.stages.find((s) => s.name === name);
+    const body = li.querySelector(".stage-body");
+    li.classList.remove("running");
+    if (!stage) {
+      li.classList.add("dark");
+      body.replaceChildren(el("p", { cls: "note", text: darkNote }));
+    } else if (same.has(name)) {
+      li.classList.add("lit", "same");
+      body.replaceChildren(el("details", { cls: "unchanged" },
+        el("summary", { text: t.unchanged }), ...BODY[name](stage, result)));
+    } else {
+      body.replaceChildren(...BODY[name](stage, result));
       li.classList.add(result.halted && i === 0 ? "halt" : "lit");
-      $("rail-fill").style.height = `${((i + 1) / STAGES.length) * 100}%`;
-    };
-    if (animate && !reduced) setTimeout(show, i * STAGGER); else show();
-  });
+    }
+    if (stage) $("rail-fill").style.height = `${((i + 1) / STAGES.length) * 100}%`;
+  };
+  if (!animate || reduced) {
+    items.forEach((li, i) => { list.append(li); complete(i); });
+    return;
+  }
+  // A message stopped at the guard: the guard completes, then the stages
+  // that did not run appear together, marked as not run.
+  const last = result.halted ? 1 : STAGES.length;
+  const at = (ms, fn) => stageTimers.push(setTimeout(fn, ms));
+  for (let i = 0; i < last; i++) {
+    at(i * STEP, () => { items[i].classList.add("running"); list.append(items[i]); });
+    at(i * STEP + STEP * 0.75, () => complete(i));
+  }
+  if (result.halted) {
+    at(STEP, () => items.slice(1).forEach((li, j) => { list.append(li); complete(j + 1); }));
+  }
 }
 
 // --- sending ---------------------------------------------------------------
@@ -851,7 +981,9 @@ async function send(text) {
     const body = { narrative: text };
     if ($("appointment").value) body.appointment = $("appointment").value;
     if (state.contextItem) body.answering = state.contextItem;
+    runningStages();
     const result = await api("POST", "/narrative", body);
+    state.prevResult = state.result;   // what "unchanged" compares against
     state.result = result;
     const stored = result.stages.find((s) => s.name === "store");
     state.lastMessage = { changes: stored ? stored.changes || [] : [],
@@ -884,6 +1016,8 @@ async function send(text) {
     renderStages(result);
     revealAfterReply(plan ? plan.decision : null);
   } catch (err) {
+    // Nothing ran to show: back to the last message's stages, or to none.
+    if (state.result) renderStages(state.result, false); else silentStages();
     showError(err.status === 429 ? T().tooMany : err.message);
   } finally {
     button.disabled = false;

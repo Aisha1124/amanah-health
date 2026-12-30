@@ -173,10 +173,22 @@ input[type="date"] { width: 100%; padding: 10px 12px; font: 400 15px var(--sans)
                  transition: background 420ms var(--ease), box-shadow 420ms var(--ease); }
 .stage.lit::before { background: var(--mint); border-color: transparent; box-shadow: var(--glow-mint); }
 .stage.halt::before { background: var(--coral); border-color: transparent; box-shadow: var(--glow-coral); }
+/* The stage running now: a live marker, until it completes. */
+.stage.running::before { background: var(--mint); border-color: transparent;
+                         box-shadow: var(--glow-mint); animation: pulse 900ms var(--ease) infinite; }
+.stage.running .stage-name { color: var(--cream); }
+.stage.running .stage-name::after { content: " …"; color: var(--mint); }
 .stage-head { display: flex; align-items: baseline; gap: .6rem; }
 .stage-n { font: 400 11px var(--mono); color: var(--dim); }
-.stage-name { font: 500 12px var(--sans); letter-spacing: .18em; text-transform: uppercase; }
-.stage.lit .stage-name { color: var(--cream); }
+.stage-name { font: 400 15px var(--sans); }
+.stage.lit .stage-name, .stage.halt .stage-name { color: var(--cream); }
+/* The machine name, kept small beside what the agent is doing. */
+.stage-tag { margin-inline-start: auto; font: 400 10.5px/1.6 var(--mono); color: var(--dim);
+             padding: 0 7px; border: 1px solid var(--edge2); border-radius: 99px; }
+.stage-idle { padding: 4px 0 18px; font-size: 13px; color: var(--dim); }
+.unchanged summary { cursor: pointer; font: 400 12px var(--mono); color: var(--dim); }
+.unchanged summary:hover { color: var(--mint); }
+.unchanged[open] summary { margin-bottom: 4px; }
 .stage-body { opacity: 0; transform: translateY(8px);
               transition: opacity 420ms var(--ease), transform 420ms var(--ease); }
 .stage.lit .stage-body, .stage.halt .stage-body { opacity: 1; transform: none; }
@@ -227,6 +239,20 @@ input[type="date"] { width: 100%; padding: 10px 12px; font: 400 15px var(--sans)
 .reason { margin-top: 10px; font: 400 12px var(--mono); color: var(--coral); }
 
 .action { font: 400 31px/1.15 var(--serif); color: var(--cream); }
+/* The planner's four actions: the chosen one lit, the others greyed, each
+   with the rule that ruled it out. */
+.plan-board { display: grid; gap: 6px; }
+.plan-option { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+               padding: 8px 12px; border-radius: 8px; border: 1px solid var(--edge); }
+.plan-option.chosen { border-color: rgba(79, 224, 181, .55); background: rgba(79, 224, 181, .07); }
+.plan-option.ruled-out { opacity: .45; }
+.plan-mark { min-width: 6.5em; font: 400 10.5px var(--mono); letter-spacing: .08em;
+             text-transform: uppercase; color: var(--dim); }
+.plan-option.chosen .plan-mark { color: var(--mint); }
+.plan-action { font: 400 19px/1.2 var(--serif); color: var(--cream); }
+.plan-option.chosen .plan-action { font-size: 26px; }
+.plan-why { flex-basis: 100%; font-size: 12.5px; color: var(--dim); }
+[dir="rtl"] .plan-mark { letter-spacing: 0; text-transform: none; }
 .refused-wait { font: 400 12px var(--mono); color: var(--coral); }
 
 /* --- try to break it --- */
