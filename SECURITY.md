@@ -182,7 +182,9 @@ The brief may name the guideline it implements. `verifier.GUIDELINE_REFERENCES`
 is a fixed list of exact strings ("NICE NG73 criteria for suspected
 endometriosis", and the source line "NICE guideline NG73, Endometriosis:
 diagnosis and management, recommendations 1.3.1 and 1.3.2. Published September 2017,
-last updated November 2024."). A `SYSTEM` segment is exempt
+last updated November 2024.", and the same source line in Arabic,
+`brief.NG73_SOURCE_AR`, which the page takes from the API for the Arabic
+brief). A `SYSTEM` segment is exempt
 only if it is **exactly** one of them, as a whole segment. The phrase
 embedded in a sentence, re-cased, or followed by another word is scanned
 like any other text, so "She has NICE NG73 criteria for suspected

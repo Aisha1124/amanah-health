@@ -435,6 +435,9 @@ GUIDELINE_REFERENCES = frozenset({
     "NICE guideline NG73, Endometriosis: diagnosis and management, "
     "recommendations 1.3.1 and 1.3.2. Published September 2017, last updated "
     "November 2024.",
+    # The same source line in Arabic, for the Arabic brief.
+    "إرشادات NICE رقم NG73، الانتباذ البطاني الرحمي: التشخيص والتدبير، "
+    "التوصيتان 1.3.1 و1.3.2. نُشرت في سبتمبر 2017، وآخر تحديث في نوفمبر 2024.",
 })
 
 

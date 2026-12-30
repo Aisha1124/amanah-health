@@ -98,7 +98,6 @@ const STR = {
              imaging: ["imaged", "not imaged", "imaging not recorded"],
              referred: ["referred", "not referred", "referral not recorded"] },
     labels: {},
-    source: null,   // the API's own wording: rec.guideline.source
   },
   ar: {
     brand: "أمانة", brandSub: "صحة", topLabel: "NICE NG73 · سجلّ يُضاف إليه فقط",
@@ -182,8 +181,6 @@ const STR = {
       symptom_duration: "مدة الأعراض", age_at_onset: "العمر عند بدء الأعراض",
       movement_posture_pain: "ألم مع الحركة أو الوضعية", orgasm_pain: "ألم أثناء النشوة أو بعدها",
     },
-    // The guideline by its identifier, NG73; its English title is not repeated.
-    source: "إرشادات NICE NG73، التوصيتان 1.3.1 و1.3.2. نُشرت في سبتمبر 2017، وآخر تحديث في نوفمبر 2024.",
   },
 };
 
@@ -441,8 +438,9 @@ function renderBrief(rec) {
     }
     body.append(list);
   }
-  body.append(t.source ? el("p", { cls: "source", text: t.source })
-                       : el("p", { cls: "source", text: rec.guideline.source, dir: "ltr", lang: "en" }));
+  // The citation as the API gives it: an exact string the verifier exempts.
+  body.append(state.lang === "ar" ? el("p", { cls: "source", text: rec.guideline.source_ar })
+                                  : el("p", { cls: "source", text: rec.guideline.source, dir: "ltr", lang: "en" }));
 }
 
 async function downloadBrief() {

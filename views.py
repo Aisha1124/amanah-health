@@ -10,7 +10,8 @@ from typing import Any
 
 import agent
 import store
-from brief import NG73_HEADING, NG73_SOURCE, ng73_count, ng73_not_asked, overall
+from brief import (NG73_HEADING, NG73_SOURCE, NG73_SOURCE_AR, ng73_count, ng73_not_asked,
+                   overall)
 from schema import NICE, NICE_FAMILY, NOT_ASKED_REASON, SUPPLEMENTARY, TrackedItem
 
 
@@ -78,7 +79,8 @@ def record(conn: sqlite3.Connection, today: date | None = None,
                             "not_asked": not_asked,
                             "of": reported + denied + silent + not_asked},
                   "1.3.2": overall(rec, TrackedItem.FAMILY_HISTORY).value},
-        "guideline": {"heading": NG73_HEADING, "source": NG73_SOURCE},
+        "guideline": {"heading": NG73_HEADING, "source": NG73_SOURCE,
+                      "source_ar": NG73_SOURCE_AR},
         "not_asked_reason": NOT_ASKED_REASON,
         "sensitive_consent": obs.sensitive_consent,
         "female_clinician": obs.female_clinician,

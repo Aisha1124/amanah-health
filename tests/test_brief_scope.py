@@ -3,11 +3,13 @@
 import os
 import tempfile
 import unittest
+from contextlib import closing
 
 import generator
 import safety
 import store
 import verifier
+import views
 from brief import BriefRefused, compose, findings_section, render_brief
 from schema import (HISTORY, ClinicalBrief, Finding, Presence, Section,
                     Segment, TrackedItem, Voice)
@@ -98,8 +100,42 @@ class GuidelineReference(unittest.TestCase):
               "last updated "
               "November 2024.")
 
+    SOURCE_AR = ("إرشادات NICE رقم NG73، الانتباذ البطاني الرحمي: التشخيص والتدبير، "
+                 "التوصيتان 1.3.1 و1.3.2. نُشرت في سبتمبر 2017، وآخر تحديث في نوفمبر 2024.")
+
     def test_allowlist_is_exactly_the_heading_and_source(self):
-        self.assertEqual(verifier.GUIDELINE_REFERENCES, {self.HEADING, self.SOURCE})
+        self.assertEqual(verifier.GUIDELINE_REFERENCES,
+                         {self.HEADING, self.SOURCE, self.SOURCE_AR})
+
+    def test_arabic_source_is_the_one_the_page_is_given(self):
+        import brief
+        self.assertEqual(brief.NG73_SOURCE_AR, self.SOURCE_AR)
+        with tempfile.TemporaryDirectory() as tmp:
+            with closing(store.connect(os.path.join(tmp, "t.db"))) as conn:
+                self.assertEqual(views.record(conn)["guideline"]["source_ar"], self.SOURCE_AR)
+
+    def test_arabic_source_would_fail_without_the_allowlist(self):
+        norm = safety.normalise(self.SOURCE_AR)
+        for word in ("تشخيص", "انتباذ"):
+            self.assertIn(word, norm)
+        self.assertTrue(verifier.FORBIDDEN.search(norm))
+        self.assertEqual(reasons([system(self.SOURCE_AR, "count")]), [])
+
+    def test_any_other_arabic_sentence_with_those_words_is_refused(self):
+        for text in ("التشخيص", "تشخيص محتمل",
+                     "لديها " + self.SOURCE_AR,
+                     self.SOURCE_AR + " محتمل",
+                     self.SOURCE_AR + " ",
+                     self.SOURCE_AR.replace("نُشرت", "نشرت"),
+                     "الانتباذ البطاني الرحمي: التشخيص والتدبير",
+                     "إرشادات NICE رقم NG73، الانتباذ البطاني الرحمي: التشخيص والتدبير"):
+            with self.subTest(text=text):
+                self.assertEqual(reasons([system(text, "count")]),
+                                 ["brief.system_claim"])
+
+    def test_arabic_source_beside_a_claim_does_not_cover_it(self):
+        line = (Segment(self.SOURCE_AR), Segment("تشخيص"))
+        self.assertEqual(reasons([Section("count", (line,))]), ["brief.system_claim"])
 
     def test_cites_131_for_the_six_and_132_for_family_history(self):
         brief = generator.generate("My mum had endometriosis. My periods hurt "

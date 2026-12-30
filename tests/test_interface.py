@@ -123,13 +123,15 @@ class ArabicChrome(unittest.TestCase):
         en = JS[JS.index("\n  en: {"):JS.index("\n  ar: {")]
         keys = lambda block: set(re.findall(r"^\s{4}(\w+):|[{,]\s(\w+):", block, re.M))
         flat = lambda pairs: {a or b for a, b in pairs} - {""}
-        self.assertLessEqual(flat(keys(en)) - {"source"}, flat(keys(self.AR)))
+        self.assertLessEqual(flat(keys(en)), flat(keys(self.AR)))
 
     def test_the_brief_translates_cyclicity_and_the_source(self):
         self.assertNotIn('" · " + f.cycle_relation', JS)
         self.assertIn('" · " + t.cycle[f.cycle_relation]', JS)
         self.assertIn('cycle: { cyclical: "دوري", non_cyclical: "غير دوري", unclear: "غير واضح" }', JS)
-        self.assertIn("t.source ?", JS)
+        # The citation comes from the API, the exact string the verifier exempts.
+        self.assertIn('state.lang === "ar" ? el("p", { cls: "source", text: rec.guideline.source_ar })', JS)
+        self.assertNotIn("الانتباذ", JS)
 
 
 class SampleRecord(unittest.TestCase):

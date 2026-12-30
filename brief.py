@@ -136,6 +136,8 @@ NG73_SOURCE = ("NICE guideline NG73, Endometriosis: diagnosis and management, "
                "recommendations 1.3.1 and 1.3.2. Published September 2017, "
                "last updated "
                "November 2024.")
+NG73_SOURCE_AR = ("إرشادات NICE رقم NG73، الانتباذ البطاني الرحمي: التشخيص والتدبير، "
+                  "التوصيتان 1.3.1 و1.3.2. نُشرت في سبتمبر 2017، وآخر تحديث في نوفمبر 2024.")
 
 
 def count_section(brief: ClinicalBrief) -> Section:

@@ -247,7 +247,7 @@ class Rule9_ScopeIsEndometriosis(unittest.TestCase):
         import verifier
         texts = [extract.SYSTEM_PROMPT, guard_model.SYSTEM_PROMPT,
                  *verifier.GUIDELINE_REFERENCES,
-                 brief.NG73_HEADING, brief.NG73_SOURCE,
+                 brief.NG73_HEADING, brief.NG73_SOURCE, brief.NG73_SOURCE_AR,
                  *(q for qs in agent.QUESTIONS.values() for q in qs.values()),
                  *(m for ms in safety.MESSAGES.values() for m in ms.values())]
         for text in texts:
